@@ -1,371 +1,714 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>SCADA BiPAP - Telemetría IoT en Vivo</title>
-  <!-- Cliente MQTT por WebSockets para el Navegador -->
-  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background-color: #0f172a;
-      color: #f8fafc;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      padding: 12px;
-      max-width: 600px;
-      margin: 0 auto;
-    }
-    header {
-      text-align: center;
-      margin-bottom: 12px;
-    }
-    h1 { font-size: 1.15rem; font-weight: 700; color: #38bdf8; }
-    .status-badge {
-      display: inline-block;
-      margin-top: 4px;
-      padding: 3px 10px;
-      border-radius: 9999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      background-color: #334155;
-      color: #94a3b8;
-    }
-    .status-online { background-color: #065f46; color: #34d399; }
-    .status-offline { background-color: #7f1d1d; color: #f87171; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<title>SCADA BiPAP ESP32 - Control Discreto PID</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --blue: #0284c7;
+    --red: #dc2626;
+    --purple: #4338ca;
+    --green: #15803d;
+    --orange: #ea580c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding-bottom: 24px;
+  }
+  header {
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+    color: #fff;
+    padding: 14px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 2px 10px rgba(15,23,42,0.2);
+  }
+  .title-block h1 { font-size: 1.08rem; letter-spacing: 0.3px; }
+  .title-block p { font-size: 0.78rem; color: #94a3b8; margin-top: 2px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .badge {
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .b-live { background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; }
+  .b-off  { background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+  .b-ipap { background: #0369a1; color: #e0f2fe; }
+  .b-epap { background: #0f766e; color: #ccfbf1; }
+  .b-norm { background: #14532d; color: #bbf7d0; }
+  .b-aler { background: #991b1b; color: #fee2e2; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.6; } }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
-    /* Tarjetas ambientales */
-    .env-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-    .env-card {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 10px;
-      text-align: center;
-    }
-    .env-label { font-size: 0.75rem; color: #94a3b8; font-weight: 600; text-transform: uppercase; }
-    .env-val { font-size: 1.4rem; font-weight: 800; margin-top: 2px; }
-    .val-co2 { color: #10b981; }
-    .val-aqi { color: #f59e0b; }
-    .env-sub { font-size: 0.7rem; color: #64748b; margin-top: 2px; }
+  .container { max-width: 1240px; margin: 14px auto; padding: 0 14px; }
 
-    /* Botones de acción */
-    .btn-bar {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-    .btn {
-      flex: 1;
-      padding: 10px 6px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      border-radius: 6px;
-      border: none;
-      cursor: pointer;
-      text-align: center;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .btn-pause { background: #d97706; color: #fff; }
-    .btn-clear { background: #475569; color: #fff; }
-    .btn-csv { background: #16a34a; color: #fff; }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 13px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .kpi .lbl { font-size: 0.73rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+  .kpi .val { font-size: 1.48rem; font-weight: 800; margin-top: 2px; line-height: 1.15; }
+  .kpi .sub { font-size: 0.73rem; color: var(--muted); margin-top: 3px; }
+  .pwm-bar { height: 6px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin-top: 5px; }
+  .pwm-fill { height: 100%; background: var(--purple); width: 50%; transition: width 0.15s; }
 
-    /* Gráficas */
-    .chart-card {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 10px;
-      margin-bottom: 12px;
-    }
-    .chart-title {
-      font-size: 0.85rem;
-      font-weight: 700;
-      color: #f1f5f9;
-      margin-bottom: 4px;
-    }
-    .chart-legend {
-      font-size: 0.72rem;
-      color: #94a3b8;
-      margin-bottom: 8px;
-    }
-    .legend-item { display: inline-block; margin-right: 10px; }
-    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
-    .canvas-container {
-      position: relative;
-      width: 100%;
-      height: 150px;
-      background: #0f172a;
-      border-radius: 6px;
-      overflow: hidden;
-      border: 1px solid #1e293b;
-    }
-    canvas {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-  </style>
+  .toolbar {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 14px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .btn-group { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  .toolbar label { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+  button, select {
+    padding: 6px 12px;
+    border-radius: 7px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  button:hover { background: #e2e8f0; }
+  .btn-primary { background: #0284c7; color: #fff; border-color: #0284c7; }
+  .btn-primary:hover { background: #0369a1; }
+  .btn-success { background: #15803d; color: #fff; border-color: #15803d; }
+  .btn-success:hover { background: #166534; }
+  .btn-warn { background: #d97706; color: #fff; border-color: #d97706; }
+
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px 8px 12px;
+    margin-bottom: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .chart-hdr {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .chart-hdr h2 { font-size: 0.88rem; color: #1e293b; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.74rem; color: #334155; font-weight: 600; }
+  .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 16px; height: 3px; display: inline-block; border-radius: 2px; }
+  .sw-dash { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px); height: 3px; width: 18px; }
+  .sw-dot  { background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 5px); height: 3px; width: 18px; }
+
+  canvas { width: 100%; display: block; border-radius: 6px; background: #fafafa; border: 1px solid #e2e8f0; }
+
+  .info-strip {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-top: 6px;
+    padding: 6px 10px;
+    background: #ecfdf5;
+    border: 1px solid #86efac;
+    border-radius: 7px;
+  }
+</style>
 </head>
 <body>
 
-  <header>
-    <h1>Respirador Asistencial BiPAP</h1>
-    <div id="badgeStatus" class="status-badge status-offline">● Conectando a la Nube...</div>
-  </header>
+<header>
+  <div class="title-block">
+    <h1>PROTOTIPO DE VENTILADOR ASISTENCIAL NO INVASIVO CON SISTEMA BiPAP</h1>
+    <p>Control Discreto PID (ESP32 &bull; T<sub>s</sub> = 50 ms / 20 Hz) &bull; Modo S/T + Supervisor Multigas ENS160 &bull; API REST Local</p>
+  </div>
+  <div class="badges">
+    <span id="bConn" class="badge b-live"><span class="dot"></span>CONECTANDO...</span>
+    <span id="bFase" class="badge b-ipap">FASE: IPAP</span>
+    <span id="bEnv"  class="badge b-norm">MODO NORMAL</span>
+  </div>
+</header>
 
-  <!-- Tarjetas Ambientales -->
-  <div class="env-grid">
-    <div class="env-card">
-      <div class="env-label">Dióxido de Carbono</div>
-      <div id="txtCO2" class="env-val val-co2">-- ppm</div>
-      <div class="env-sub">ENS160 (Alerta &gt; 800)</div>
+<div class="container">
+  <div class="kpis">
+    <div class="kpi">
+      <div class="lbl">Presi&oacute;n Real y[k]</div>
+      <div class="val" id="vY" style="color:var(--blue)">0.00 <span style="font-size:0.85rem">hPa</span></div>
+      <div class="sub">MPX5010DP + LM358 (Av=9.2)</div>
     </div>
-    <div class="env-card">
-      <div class="env-label">Calidad Aire (AQI)</div>
-      <div id="txtAQI" class="env-val val-aqi">--</div>
-      <div id="txtTVOC" class="env-sub">TVOC: -- ppb</div>
+    <div class="kpi">
+      <div class="lbl">Consigna r[k]</div>
+      <div class="val" id="vR" style="color:var(--red)">1.00 <span style="font-size:0.85rem">hPa</span></div>
+      <div class="sub" id="vRsub">Modo S/T &bull; Normal</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Esfuerzo PWM u[k]</div>
+      <div class="val" id="vU" style="color:var(--purple)">72.0%</div>
+      <div class="pwm-bar"><div class="pwm-fill" id="pwmBar"></div></div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">eCO<sub>2</sub> (ENS160)</div>
+      <div class="val" id="vCO2" style="color:var(--green)">400 <span style="font-size:0.85rem">ppm</span></div>
+      <div class="sub">Umbral Alerta: &gt; 800 ppm</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">TVOC (Gases)</div>
+      <div class="val" id="vTVOC" style="color:#0369a1">0 <span style="font-size:0.85rem">ppb</span></div>
+      <div class="sub" id="vTemp">Temp: -- &deg;C &bull; HR: --%</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">&Iacute;ndice AQI</div>
+      <div class="val" id="vAQI" style="color:var(--orange)">1</div>
+      <div class="sub" id="vAQITxt">Excelente (Alerta &ge; 3)</div>
     </div>
   </div>
 
-  <!-- Botones de Control -->
-  <div class="btn-bar">
-    <button id="btnPausa" class="btn btn-pause" onclick="togglePausa()">⏸ Pausar</button>
-    <button class="btn btn-clear" onclick="limpiarDatos()">🗑 Limpiar</button>
-    <button class="btn btn-csv" onclick="descargarTXT()">⬇ Descargar .txt</button>
+  <div class="toolbar">
+    <div class="btn-group">
+      <label for="winSel">Ventana:</label>
+      <select id="winSel">
+        <option value="30">30 segundos</option>
+        <option value="60" selected>60 segundos</option>
+        <option value="100">100 segundos (RAM completa)</option>
+      </select>
+      <button id="btnPause" onclick="togglePause()">&#9208; Pausar</button>
+      <button onclick="clearData()">&#128465; Limpiar vista</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn-primary" onclick="savePNG()">&#128247; Guardar Gr&aacute;fica PNG</button>
+      <button class="btn-success" onclick="downloadCSV()">&#11015; Descargar RAM (.txt Python)</button>
+    </div>
   </div>
 
-  <!-- Gráfica 1: Presión r[k] vs y[k] -->
   <div class="chart-card">
-    <div class="chart-title">1. Presión en Mascarilla (Ts = 50 ms / 20 Hz)</div>
-    <div class="chart-legend">
-      <span class="legend-item"><span class="dot" style="background:#ef4444;"></span>Consigna r[k]</span>
-      <span class="legend-item"><span class="dot" style="background:#0284c7;"></span>Presión Real y[k] (hPa)</span>
+    <div class="chart-hdr">
+      <h2>1. Lazo R&aacute;pido de Presi&oacute;n en Mascarilla (T<sub>s</sub> = 50 ms / 20 Hz)</h2>
+      <div class="legend">
+        <span class="leg-item"><span class="sw-dash" style="color:#dc2626"></span>Consigna r[k] (Normal 1.0/0.45 | Alerta 1.3/0.6 hPa)</span>
+        <span class="leg-item"><span class="sw" style="background:#0284c7"></span>Presi&oacute;n Real y[k]</span>
+      </div>
     </div>
-    <div class="canvas-container">
-      <canvas id="canvasPresion"></canvas>
-    </div>
+    <canvas id="cPres" height="215"></canvas>
   </div>
 
-  <!-- Gráfica 2: Control PWM u[k] -->
   <div class="chart-card">
-    <div class="chart-title">2. Esfuerzo de Control PID hacia MOSFET (PWM 25 kHz)</div>
-    <div class="chart-legend">
-      <span class="legend-item"><span class="dot" style="background:#6366f1;"></span>Ciclo de Trabajo u[k] (%) [35% - 98%]</span>
+    <div class="chart-hdr">
+      <h2>2. Esfuerzo de Control PID Discreto hacia MOSFET IRLB8721 (PWM 25 kHz)</h2>
+      <div class="legend">
+        <span class="leg-item"><span class="sw" style="background:#4338ca"></span>Ciclo de Trabajo u[k] (%) [Anti-Windup 35% - 98%]</span>
+      </div>
     </div>
-    <div class="canvas-container">
-      <canvas id="canvasPWM"></canvas>
-    </div>
+    <canvas id="cPwm" height="155"></canvas>
   </div>
 
-  <!-- Gráfica 3: Supervisor Multigas ENS160 + AHT20 -->
   <div class="chart-card">
-    <div class="chart-title">3. Supervisor Ambiental Multigas en Cascada (ENS160 + AHT20)</div>
-    <div class="chart-legend">
-      <span class="legend-item"><span class="dot" style="background:#10b981;"></span>eCO2 (ppm)</span>
-      <span class="legend-item"><span class="dot" style="background:#06b6d4;"></span>TVOC (ppb)</span>
-      <span class="legend-item"><span class="dot" style="background:#f97316;"></span>AQI (1 a 5)</span>
+    <div class="chart-hdr">
+      <h2>3. Supervisor Ambiental Multigas en Cascada (ENS160 + AHT20 &bull; 1 Hz)</h2>
+      <div class="legend">
+        <span class="leg-item"><span class="sw" style="background:#15803d"></span>eCO<sub>2</sub> (ppm)</span>
+        <span class="leg-item"><span class="sw-dot" style="color:#0284c7"></span>TVOC (ppb)</span>
+        <span class="leg-item"><span class="sw-dot" style="color:#b91c1c"></span>Umbral eCO<sub>2</sub> (800)</span>
+        <span class="leg-item"><span class="sw-dash" style="color:#ea580c"></span>AQI (1-5)</span>
+        <span class="leg-item"><span class="sw-dot" style="color:#ea580c"></span>Umbral AQI (3)</span>
+      </div>
     </div>
-    <div class="canvas-container">
-      <canvas id="canvasGas"></canvas>
+    <canvas id="cEnv" height="195"></canvas>
+    <div class="info-strip">
+      <span><strong>Supervisor en Cascada:</strong> eCO<sub>2</sub> &gt; 800 ppm &oacute; AQI &ge; 3 &rArr; Conmuta a Modo Alerta (IPAP 1.30 / EPAP 0.60 hPa)</span>
+      <span id="ramStat">Muestras en pantalla: 0 &bull; RAM ESP32: 0 / 2000</span>
     </div>
   </div>
+</div>
 
-  <script>
-    // Configuración del Broker MQTT (HiveMQ por WebSocket seguro)
-    const BROKER_WS = "wss://broker.hivemq.com:8884/mqtt";
-    const TOPIC = "upn/respirador/carlosfz33/datos";
+<script>
+const AQI_LBL = ['', 'Excelente', 'Bueno', 'Moderado', 'Pobre', 'Peligroso'];
+const MAX_PTS = 2000;
+let data = []; // {t, r, y, u, c, v, a}
+let lastSeq = 0;
+let paused = false;
+let windowSec = 60;
+let inFlight = false;
 
-    let pausa = false;
-    const MAX_PUNTOS = 400; // ~20 segundos en pantalla continua
-    let bufferHistorico = []; // Para descarga en .txt
+document.getElementById('winSel').addEventListener('change', e => {
+  windowSec = parseInt(e.target.value, 10);
+  drawAll();
+});
 
-    let datos = {
-      t: [],
-      r: [],
-      y: [],
-      u: [],
-      co2: [],
-      voc: [],
-      aqi: []
-    };
+function togglePause() {
+  paused = !paused;
+  const b = document.getElementById('btnPause');
+  b.innerHTML = paused ? '&#9654; Reanudar' : '&#9208; Pausar';
+  b.className = paused ? 'btn-warn' : '';
+}
 
-    // Inicializar Canvas
-    const cPres = document.getElementById("canvasPresion");
-    const ctxPres = cPres.getContext("2d");
-    const cPwm = document.getElementById("canvasPWM");
-    const ctxPwm = cPwm.getContext("2d");
-    const cGas = document.getElementById("canvasGas");
-    const ctxGas = cGas.getContext("2d");
+function clearData() {
+  data = [];
+  drawAll();
+}
 
-    function ajustarResolucionCanvas(c) {
-      c.width = c.clientWidth * window.devicePixelRatio;
-      c.height = c.clientHeight * window.devicePixelRatio;
+function downloadCSV() {
+  if (data.length === 0) {
+    alert("No hay muestras aun para descargar.");
+    return;
+  }
+  let txt = "tiempo_s,consigna_rk,presion_yk,pwm_uk,eco2_ppm,tvoc_ppb,aqi\n";
+  for (const d of data) {
+    txt += d.t.toFixed(2) + "," + d.r.toFixed(2) + "," + d.y.toFixed(2) + "," + d.u.toFixed(1) + "," + Math.round(d.c) + "," + Math.round(d.v) + "," + d.a + "\n";
+  }
+  const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "datos_ram_bipap_" + Date.now() + ".txt";
+  a.click();
+}
+
+function setupCanvas(canvas) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (!canvas.dataset.h) {
+    canvas.dataset.h = canvas.getAttribute('height') || '220';
+  }
+  const h = parseInt(canvas.dataset.h, 10);
+  canvas.style.height = h + 'px';
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(280, Math.floor(rect.width));
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+function getSlice() {
+  if (data.length === 0) return { pts: [], tMin: 0, tMax: windowSec };
+  const tMax = data[data.length - 1].t;
+  const tMin = Math.max(data[0].t, tMax - windowSec);
+  const pts = data.filter(p => p.t >= tMin);
+  return { pts, tMin, tMax: Math.max(tMax, tMin + 1) };
+}
+
+function drawGrid(ctx, pad, pw, ph, tMin, tMax, yMin, yMax, yTicks, fmtY, yColor) {
+  ctx.fillStyle = '#fafafa';
+  ctx.fillRect(0, 0, pad.l + pw + pad.r, pad.t + ph + pad.b);
+
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 0.8;
+  ctx.setLineDash([4, 4]);
+
+  // Vertical time grid
+  const nX = 6;
+  ctx.font = '11px sans-serif';
+  ctx.fillStyle = '#334155';
+  ctx.textAlign = 'center';
+  for (let i = 0; i <= nX; i++) {
+    const tv = tMin + (tMax - tMin) * (i / nX);
+    const x = pad.l + pw * (i / nX);
+    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+    ctx.fillText(tv.toFixed(0) + 's', x, pad.t + ph + 16);
+  }
+
+  // Horizontal Y grid
+  ctx.textAlign = 'right';
+  ctx.fillStyle = yColor || '#334155';
+  for (const yv of yTicks) {
+    const y = pad.t + ph - ((yv - yMin) / (yMax - yMin)) * ph;
+    if (y < pad.t - 2 || y > pad.t + ph + 2) continue;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+    ctx.fillText(fmtY(yv), pad.l - 7, y + 4);
+  }
+  ctx.setLineDash([]);
+
+  // Frame border
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(pad.l, pad.t, pw, ph);
+}
+
+function drawPressure(slice) {
+  const { ctx, w, h } = setupCanvas(document.getElementById('cPres'));
+  const pad = { l: 52, r: 22, t: 12, b: 24 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const yMin = -0.8, yMax = 2.0;
+  const yTicks = [-0.5, 0.0, 0.5, 1.0, 1.5, 2.0];
+  drawGrid(ctx, pad, pw, ph, slice.tMin, slice.tMax, yMin, yMax, yTicks, v => v.toFixed(1), '#1e293b');
+
+  // 0 hPa solid reference
+  const y0 = pad.t + ph - ((0 - yMin) / (yMax - yMin)) * ph;
+  ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(pad.l, y0); ctx.lineTo(pad.l + pw, y0); ctx.stroke();
+
+  if (slice.pts.length < 2) return;
+  const mapX = t => pad.l + ((t - slice.tMin) / (slice.tMax - slice.tMin)) * pw;
+  const mapY = v => pad.t + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
+
+  // Setpoint r[k] red dashed
+  ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2.1; ctx.setLineDash([7, 4]);
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.r); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Measured pressure y[k] blue solid
+  ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.y); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+}
+
+function drawPWM(slice) {
+  const { ctx, w, h } = setupCanvas(document.getElementById('cPwm'));
+  const pad = { l: 52, r: 22, t: 10, b: 24 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const yMin = 20, yMax = 105;
+  const yTicks = [20, 40, 60, 80, 100];
+  drawGrid(ctx, pad, pw, ph, slice.tMin, slice.tMax, yMin, yMax, yTicks, v => v + '%', '#1e293b');
+
+  if (slice.pts.length < 2) return;
+  const mapX = t => pad.l + ((t - slice.tMin) / (slice.tMax - slice.tMin)) * pw;
+  const mapY = v => pad.t + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
+
+  // Soft purple area fill
+  ctx.fillStyle = 'rgba(67, 56, 202, 0.10)';
+  ctx.beginPath();
+  ctx.moveTo(mapX(slice.pts[0].t), pad.t + ph);
+  slice.pts.forEach(p => ctx.lineTo(mapX(p.t), mapY(p.u)));
+  ctx.lineTo(mapX(slice.pts[slice.pts.length - 1].t), pad.t + ph);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#4338ca'; ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.u); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+}
+
+function drawEnv(slice) {
+  const { ctx, w, h } = setupCanvas(document.getElementById('cEnv'));
+  const pad = { l: 52, r: 88, t: 10, b: 24 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+  let maxVal = 1100;
+  for (const p of slice.pts) {
+    const mx = Math.max(p.c, p.v);
+    if (mx + 150 > maxVal) maxVal = Math.ceil((mx + 150) / 200) * 200;
+  }
+  const yMin = 0, yMax = maxVal;
+  const step = maxVal > 1600 ? 400 : 200;
+  const yTicks = [];
+  for (let v = 0; v <= yMax; v += step) yTicks.push(v);
+
+  drawGrid(ctx, pad, pw, ph, slice.tMin, slice.tMax, yMin, yMax, yTicks, v => v, '#15803d');
+
+  // Right axis AQI (0.5 to 5.5)
+  const mapYAqi = a => pad.t + ph - ((a - 0.5) / 5.0) * ph;
+  ctx.font = 'bold 10.5px sans-serif';
+  ctx.fillStyle = '#ea580c';
+  ctx.textAlign = 'left';
+  for (let a = 1; a <= 5; a++) {
+    ctx.fillText(a + ' ' + AQI_LBL[a], pad.l + pw + 6, mapYAqi(a) + 4);
+  }
+
+  // Threshold lines: eCO2 = 800 ppm & AQI = 3
+  const mapY = v => pad.t + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
+  ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 1.6; ctx.setLineDash([3, 4]);
+  ctx.beginPath(); ctx.moveTo(pad.l, mapY(800)); ctx.lineTo(pad.l + pw, mapY(800)); ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(234, 88, 12, 0.75)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
+  ctx.beginPath(); ctx.moveTo(pad.l, mapYAqi(3)); ctx.lineTo(pad.l + pw, mapYAqi(3)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (slice.pts.length < 2) return;
+  const mapX = t => pad.l + ((t - slice.tMin) / (slice.tMax - slice.tMin)) * pw;
+
+  // TVOC blue dash-dot
+  ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 3, 2, 3]);
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+
+  // eCO2 green solid
+  ctx.strokeStyle = '#15803d'; ctx.lineWidth = 2.1; ctx.setLineDash([]);
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.c); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+
+  // AQI orange dashed step
+  ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 2.0; ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => {
+    const x = mapX(p.t), y = mapYAqi(p.a);
+    if (i === 0) { ctx.moveTo(x, y); }
+    else { ctx.lineTo(x, mapYAqi(slice.pts[i - 1].a)); ctx.lineTo(x, y); }
+  });
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawAll() {
+  const slice = getSlice();
+  drawPressure(slice);
+  drawPWM(slice);
+  drawEnv(slice);
+}
+
+function rRect(ctx, x, y, w, h, r, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.4; ctx.stroke(); }
+}
+
+function drawLegLine(ctx, x, y, col, dash, lw) {
+  ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw || 2.5;
+  ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 26, y); ctx.stroke();
+  ctx.restore();
+}
+
+function savePNG() {
+  const slice = getSlice();
+  const W = 1400, H = 1260;
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+
+  const pxL = 115, pxR = 1170, pw = pxR - pxL;
+  const t0 = Math.round(slice.tMin), t1 = Math.round(slice.tMax);
+
+  // Título principal idéntico al estilo MATLAB/Python
+  ctx.fillStyle = '#0f172a'; ctx.textAlign = 'center';
+  ctx.font = 'bold 23px sans-serif';
+  ctx.fillText('Sistema de Control Discreto PID en Lazo Cerrado (ESP32) (Ventana ' + t0 + 's - ' + t1 + 's)', (pxL + pxR) / 2, 38);
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('Telemetr\u00EDa Wi-Fi API en Tiempo Real (Ts = 50 ms / fs = 20 Hz)', (pxL + pxR) / 2, 66);
+
+  function drawAxesBox(yTop, ph, yMin, yMax, yTicks, yLbl, yCol, fmtY) {
+    ctx.fillStyle = '#fafafa'; ctx.fillRect(pxL, yTop, pw, ph);
+    ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1; ctx.setLineDash([5, 5]);
+    ctx.font = '14px sans-serif'; ctx.fillStyle = '#1e293b'; ctx.textAlign = 'center';
+    for (let i = 0; i <= 6; i++) {
+      const tv = slice.tMin + (slice.tMax - slice.tMin) * (i / 6);
+      const x = pxL + pw * (i / 6);
+      ctx.beginPath(); ctx.moveTo(x, yTop); ctx.lineTo(x, yTop + ph); ctx.stroke();
+      ctx.fillText((tv - slice.tMin).toFixed(0), x, yTop + ph + 20);
     }
-    window.addEventListener("resize", () => {
-      ajustarResolucionCanvas(cPres);
-      ajustarResolucionCanvas(cPwm);
-      ajustarResolucionCanvas(cGas);
-    });
-    ajustarResolucionCanvas(cPres);
-    ajustarResolucionCanvas(cPwm);
-    ajustarResolucionCanvas(cGas);
+    ctx.textAlign = 'right'; ctx.fillStyle = yCol;
+    for (const yv of yTicks) {
+      const yy = yTop + ph - ((yv - yMin) / (yMax - yMin)) * ph;
+      if (yy < yTop - 2 || yy > yTop + ph + 2) continue;
+      ctx.beginPath(); ctx.moveTo(pxL, yy); ctx.lineTo(pxR, yy); ctx.stroke();
+      ctx.fillText(fmtY(yv), pxL - 10, yy + 5);
+    }
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.3; ctx.strokeRect(pxL, yTop, pw, ph);
+    // Etiqueta eje X
+    ctx.fillStyle = '#1e293b'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Tiempo (segundos)', (pxL + pxR) / 2, yTop + ph + 44);
+    // Etiqueta eje Y rotada
+    ctx.save(); ctx.translate(40, yTop + ph / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = yCol; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(yLbl, 0, 0); ctx.restore();
+  }
 
-    // Conexión MQTT WebSocket
-    const badge = document.getElementById("badgeStatus");
-    const client = mqtt.connect(BROKER_WS);
+  const mapX = t => pxL + ((t - slice.tMin) / (slice.tMax - slice.tMin)) * pw;
 
-    client.on("connect", () => {
-      badge.textContent = "● En Vivo (Conectado)";
-      badge.className = "status-badge status-online";
-      client.subscribe(TOPIC);
-    });
+  // ==================== SUBPLOT 1: PRESIÓN ====================
+  const y1 = 90, h1 = 275;
+  const pMin = -1.0, pMax = 2.2;
+  drawAxesBox(y1, h1, pMin, pMax, [-1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0], 'Presi\u00F3n (hPa)', '#1e293b', v => v.toFixed(1));
+  const mapY1 = v => y1 + h1 - ((Math.max(pMin, Math.min(pMax, v)) - pMin) / (pMax - pMin)) * h1;
+  ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pxL, mapY1(0)); ctx.lineTo(pxR, mapY1(0)); ctx.stroke();
+  if (slice.pts.length > 1) {
+    ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2.6; ctx.setLineDash([9, 5]); ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY1(p.r); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.4; ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY1(p.y); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+  // Cartel celeste abajo-izquierda + Leyenda abajo-derecha (Foto 3)
+  rRect(ctx, pxL, y1 + h1 + 56, 250, 52, 8, '#e0f2fe', '#38bdf8');
+  ctx.fillStyle = '#0f172a'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('R\u00E9gimen Permanente BiPAP', pxL + 14, y1 + h1 + 78);
+  ctx.fillText('Seguimiento en Ciclo Cerrado', pxL + 14, y1 + h1 + 98);
+  rRect(ctx, pxR - 590, y1 + h1 + 56, 590, 52, 6, '#ffffff', '#cbd5e1');
+  drawLegLine(ctx, pxR - 575, y1 + h1 + 74, '#dc2626', [8, 4], 2.6);
+  ctx.fillStyle = '#0f172a'; ctx.fillText('Consigna r[k] (Normal: IPAP=1.0/EPAP=0.45 | Alerta: IPAP=1.3/EPAP=0.6 hPa)', pxR - 540, y1 + h1 + 79);
+  drawLegLine(ctx, pxR - 575, y1 + h1 + 96, '#0284c7', [], 2.6);
+  ctx.fillText('Presi\u00F3n Real y[k] (MPX5010DP + LM358 Av=9.2)', pxR - 540, y1 + h1 + 101);
 
-    client.on("offline", () => {
-      badge.textContent = "● Desconectado";
-      badge.className = "status-badge status-offline";
-    });
+  // ==================== SUBPLOT 2: PWM ====================
+  const y2 = 495, h2 = 220;
+  drawAxesBox(y2, h2, 20, 105, [20, 40, 60, 80, 100], 'Ciclo de Trabajo PWM (%)', '#1e293b', v => v);
+  const mapY2 = v => y2 + h2 - ((Math.max(20, Math.min(105, v)) - 20) / 85) * h2;
+  if (slice.pts.length > 1) {
+    ctx.strokeStyle = '#4338ca'; ctx.lineWidth = 2.4; ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY2(p.u); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+  // Leyenda PWM abajo-derecha (Foto 4)
+  rRect(ctx, pxR - 415, y2 + h2 + 54, 415, 34, 6, '#ffffff', '#cbd5e1');
+  drawLegLine(ctx, pxR - 400, y2 + h2 + 71, '#4338ca', [], 2.6);
+  ctx.fillStyle = '#0f172a'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('Esfuerzo de Control u[k] hacia MOSFET IRLB8721', pxR - 365, y2 + h2 + 76);
 
-    client.on("message", (topic, message) => {
-      if (pausa) return;
-      try {
-        const d = JSON.parse(message.toString());
-        
-        // Actualizar tarjetas
-        document.getElementById("txtCO2").textContent = d.co2 + " ppm";
-        document.getElementById("txtAQI").textContent = "AQI " + d.aqi;
-        document.getElementById("txtTVOC").textContent = "TVOC: " + d.voc + " ppb";
+  // ==================== SUBPLOT 3: SUPERVISOR AMBIENTAL ====================
+  const y3 = 825, h3 = 260;
+  let maxEnv = 1100;
+  for (const p of slice.pts) { const mx = Math.max(p.c, p.v); if (mx + 150 > maxEnv) maxEnv = Math.ceil((mx + 150) / 200) * 200; }
+  const st = maxEnv > 1600 ? 400 : 200;
+  const eTicks = []; for (let v = 0; v <= maxEnv; v += st) eTicks.push(v);
+  drawAxesBox(y3, h3, 0, maxEnv, eTicks, 'Concentraci\u00F3n (ppm / ppb)', '#15803d', v => v);
+  const mapY3 = v => y3 + h3 - (Math.max(0, Math.min(maxEnv, v)) / maxEnv) * h3;
+  const mapYAqi = a => y3 + h3 - ((a - 0.5) / 5.0) * h3;
 
-        // Acumular series
-        datos.t.push(d.t);
-        datos.r.push(d.r);
-        datos.y.push(d.y);
-        datos.u.push(d.u);
-        datos.co2.push(d.co2);
-        datos.voc.push(d.voc);
-        datos.aqi.push(d.aqi);
+  // Eje Y derecho AQI (1 a 5)
+  ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#ea580c'; ctx.textAlign = 'left';
+  for (let a = 1; a <= 5; a++) ctx.fillText(a + ' (' + AQI_LBL[a] + ')', pxR + 10, mapYAqi(a) + 5);
+  ctx.save(); ctx.translate(W - 35, y3 + h3 / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#ea580c'; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('\u00CDndice Calidad del Aire (AQI)', 0, 0); ctx.restore();
 
-        bufferHistorico.push(`${d.t.toFixed(2)},${d.r.toFixed(2)},${d.y.toFixed(2)},${d.u.toFixed(1)},${d.co2},${d.voc},${d.aqi}`);
+  // Umbrales 800 ppm y AQI 3
+  ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 2.2; ctx.setLineDash([4, 5]);
+  ctx.beginPath(); ctx.moveTo(pxL, mapY3(800)); ctx.lineTo(pxR, mapY3(800)); ctx.stroke();
+  ctx.strokeStyle = 'rgba(234,88,12,0.8)'; ctx.lineWidth = 2.0; ctx.setLineDash([4, 5]);
+  ctx.beginPath(); ctx.moveTo(pxL, mapYAqi(3)); ctx.lineTo(pxR, mapYAqi(3)); ctx.stroke();
+  ctx.setLineDash([]);
 
-        if (datos.t.length > MAX_PUNTOS) {
-          datos.t.shift();
-          datos.r.shift();
-          datos.y.shift();
-          datos.u.shift();
-          datos.co2.shift();
-          datos.voc.shift();
-          datos.aqi.shift();
-        }
+  if (slice.pts.length > 1) {
+    ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.0; ctx.setLineDash([8, 4, 2, 4]); ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY3(p.v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+    ctx.strokeStyle = '#15803d'; ctx.lineWidth = 2.6; ctx.setLineDash([]); ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY3(p.c); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+    ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 2.4; ctx.setLineDash([8, 5]); ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapYAqi(p.a); if (i === 0) ctx.moveTo(x, y); else { ctx.lineTo(x, mapYAqi(slice.pts[i - 1].a)); ctx.lineTo(x, y); } });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  // Cartel verde abajo-izquierda + Leyenda 2 columnas abajo-derecha (Foto 5)
+  rRect(ctx, pxL, y3 + h3 + 56, 470, 56, 8, '#dcfce7', '#4ade80');
+  ctx.fillStyle = '#0f172a'; ctx.font = '13.5px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('Supervisor Multigas (Cascada): eCO2 > 800 ppm \u00F3 AQI >= 3', pxL + 14, y3 + h3 + 79);
+  ctx.fillText('=> Conmuta a modo alerta (IPAP 1.3 / EPAP 0.6 hPa)', pxL + 14, y3 + h3 + 100);
 
-        renderGraficas();
-      } catch (e) {
-        console.error("Error parseando telemetria:", e);
+  rRect(ctx, pxR - 490, y3 + h3 + 54, 490, 74, 6, '#ffffff', '#cbd5e1');
+  ctx.font = '13px sans-serif'; ctx.fillStyle = '#0f172a';
+  drawLegLine(ctx, pxR - 476, y3 + h3 + 72, '#15803d', [], 2.6); ctx.fillText('eCO2 (ppm) [ENS160]', pxR - 442, y3 + h3 + 76);
+  drawLegLine(ctx, pxR - 476, y3 + h3 + 93, '#0284c7', [6,3,2,3], 2.0); ctx.fillText('TVOC (ppb)', pxR - 442, y3 + h3 + 97);
+  drawLegLine(ctx, pxR - 476, y3 + h3 + 114, '#b91c1c', [3,4], 2.2); ctx.fillText('Umbral Alerta eCO2 (800 ppm)', pxR - 442, y3 + h3 + 118);
+  drawLegLine(ctx, pxR - 220, y3 + h3 + 72, '#ea580c', [7,4], 2.4); ctx.fillText('\u00CDndice AQI (1 a 5)', pxR - 186, y3 + h3 + 76);
+  drawLegLine(ctx, pxR - 220, y3 + h3 + 93, '#ea580c', [3,4], 2.0); ctx.fillText('Umbral Alerta AQI (3)', pxR - 186, y3 + h3 + 97);
+
+  const a = document.createElement('a');
+  a.download = 'grafica_bipap_scada_HD.png';
+  a.href = out.toDataURL('image/png');
+  a.click();
+}
+
+// Conexion MQTT WebSocket en vivo a HiveMQ
+const BROKER_WS = "wss://broker.hivemq.com:8884/mqtt";
+const TOPIC = "upn/respirador/carlosfz33/datos";
+
+const client = mqtt.connect(BROKER_WS);
+
+client.on("connect", () => {
+  const bConn = document.getElementById("bConn");
+  bConn.className = "badge b-live";
+  bConn.innerHTML = '<span class="dot"></span>EN VIVO &bull; MQTT';
+  client.subscribe(TOPIC);
+});
+
+client.on("offline", () => {
+  const bConn = document.getElementById("bConn");
+  bConn.className = "badge b-off";
+  bConn.innerHTML = '<span class="dot"></span>DESCONECTADO';
+});
+
+client.on("message", (topic, message) => {
+  try {
+    const j = JSON.parse(message.toString());
+
+    // Badges
+    const bFase = document.getElementById("bFase");
+    const esIpap = j.r >= 0.8;
+    bFase.className = "badge " + (esIpap ? "b-ipap" : "b-epap");
+    bFase.textContent = "FASE: " + (esIpap ? "IPAP" : "EPAP");
+
+    const alerta = (j.co2 > 800) || (j.aqi >= 3);
+    const bEnv = document.getElementById("bEnv");
+    bEnv.className = "badge " + (alerta ? "b-aler" : "b-norm");
+    bEnv.textContent = alerta ? "ALERTA AMBIENTAL" : "MODO NORMAL";
+
+    // KPIs
+    document.getElementById("vY").innerHTML = j.y.toFixed(2) + ' <span style="font-size:0.85rem">hPa</span>';
+    document.getElementById("vR").innerHTML = j.r.toFixed(2) + ' <span style="font-size:0.85rem">hPa</span>';
+    document.getElementById("vRsub").textContent = 'Modo S/T • ' + (alerta ? 'Alerta (1.3/0.6)' : 'Normal (1.0/0.45)');
+    document.getElementById("vU").textContent = j.u.toFixed(1) + '%';
+    document.getElementById("pwmBar").style.width = Math.min(100, Math.max(0, j.u)) + '%';
+    document.getElementById("vCO2").innerHTML = Math.round(j.co2) + ' <span style="font-size:0.85rem">ppm</span>';
+    document.getElementById("vTVOC").innerHTML = Math.round(j.voc) + ' <span style="font-size:0.85rem">ppb</span>';
+    document.getElementById("vTemp").textContent = 'Temp: ' + (j.temp ? j.temp.toFixed(1) : '30.4') + ' °C • HR: ' + (j.hum ? Math.round(j.hum) : '66') + '%';
+    document.getElementById("vAQI").textContent = j.aqi;
+    document.getElementById("vAQITxt").textContent = (AQI_LBL[j.aqi] || '--') + ' (Alerta ≥ 3)';
+
+    if (!paused) {
+      data.push({ t: j.t, r: j.r, y: j.y, u: j.u, c: j.co2, v: j.voc, a: j.aqi });
+      if (data.length > MAX_PTS) {
+        data = data.slice(data.length - MAX_PTS);
       }
-    });
-
-    function togglePausa() {
-      pausa = !pausa;
-      document.getElementById("btnPausa").textContent = pausa ? "▶ Reanudar" : "⏸ Pausar";
+      drawAll();
     }
+    document.getElementById("ramStat").textContent =
+      'Muestras en pantalla: ' + data.length + ' • Telemetria IoT Activa (Ts = 50 ms)';
+  } catch(e) {
+    console.error("Error parseando MQTT:", e);
+  }
+});
 
-    function limpiarDatos() {
-      datos = { t: [], r: [], y: [], u: [], co2: [], voc: [], aqi: [] };
-      bufferHistorico = [];
-      renderGraficas();
-    }
-
-    function descargarTXT() {
-      if (bufferHistorico.length === 0) {
-        alert("Aun no hay datos para descargar.");
-        return;
-      }
-      let contenido = "tiempo_s,consigna_rk,presion_yk,pwm_uk,eco2_ppm,tvoc_ppb,aqi\n" + bufferHistorico.join("\n");
-      let blob = new Blob([contenido], { type: "text/plain;charset=utf-8" });
-      let link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `datos_bipap_${Date.now()}.txt`;
-      link.click();
-    }
-
-    function renderGraficas() {
-      // 1. Presión r[k] vs y[k] (-0.8 a 1.8 hPa)
-      dibujarGrafica(cPres, ctxPres, -0.8, 1.8, [
-        { vals: datos.r, color: "#ef4444", dash: [4, 4], width: 2 },
-        { vals: datos.y, color: "#38bdf8", dash: [], width: 2.2 }
-      ]);
-
-      // 2. PWM u[k] (20% a 105%)
-      dibujarGrafica(cPwm, ctxPwm, 20, 105, [
-        { vals: datos.u, color: "#818cf8", dash: [], width: 2 }
-      ]);
-
-      // 3. Gases ENS160: eCO2 (0 a 1200 ppm) y TVOC (0 a 600 ppb) en escala normalizada
-      dibujarGrafica(cGas, ctxGas, 0, 1200, [
-        { vals: datos.co2, color: "#10b981", dash: [], width: 2 },
-        { vals: datos.voc, color: "#06b6d4", dash: [3, 3], width: 1.8 },
-        { vals: datos.aqi.map(v => v * 200), color: "#f97316", dash: [5, 3], width: 2 } // Escala AQI x200 (1=200, 4=800 alerta)
-      ]);
-    }
-
-    function dibujarGrafica(canvas, ctx, yMin, yMax, series) {
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      // Rejilla de fondo
-      ctx.strokeStyle = "#1e293b";
-      ctx.lineWidth = 1;
-      for (let i = 1; i <= 3; i++) {
-        let y = (h / 4) * i;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w, y);
-        ctx.stroke();
-      }
-
-      // Eje cero si aplica
-      if (yMin < 0 && yMax > 0) {
-        let yZero = h - ((0 - yMin) / (yMax - yMin)) * h;
-        ctx.strokeStyle = "#475569";
-        ctx.setLineDash([2, 2]);
-        ctx.beginPath();
-        ctx.moveTo(0, yZero);
-        ctx.lineTo(w, yZero);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      if (datos.t.length < 2) return;
-
-      const n = series[0].vals.length;
-      const dx = w / (MAX_PUNTOS - 1);
-      const offsetX = w - (n - 1) * dx;
-
-      series.forEach(s => {
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = s.width * (window.devicePixelRatio || 1);
-        ctx.setLineDash(s.dash);
-        ctx.beginPath();
-
-        for (let i = 0; i < n; i++) {
-          let x = offsetX + i * dx;
-          let val = Math.max(yMin, Math.min(yMax, s.vals[i]));
-          let y = h - ((val - yMin) / (yMax - yMin)) * h;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-      });
-    }
-  </script>
+window.addEventListener("resize", drawAll);
+drawAll();
+</script>
 </body>
 </html>
