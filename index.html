@@ -97,12 +97,12 @@
       color: #94a3b8;
       margin-bottom: 8px;
     }
-    .legend-item { display: inline-block; margin-right: 12px; }
+    .legend-item { display: inline-block; margin-right: 10px; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
     .canvas-container {
       position: relative;
       width: 100%;
-      height: 160px;
+      height: 150px;
       background: #0f172a;
       border-radius: 6px;
       overflow: hidden;
@@ -148,7 +148,7 @@
     <div class="chart-title">1. Presión en Mascarilla (Ts = 50 ms / 20 Hz)</div>
     <div class="chart-legend">
       <span class="legend-item"><span class="dot" style="background:#ef4444;"></span>Consigna r[k]</span>
-      <span class="legend-item"><span class="dot" style="background:#0284c7;"></span>Presión y[k] (hPa)</span>
+      <span class="legend-item"><span class="dot" style="background:#0284c7;"></span>Presión Real y[k] (hPa)</span>
     </div>
     <div class="canvas-container">
       <canvas id="canvasPresion"></canvas>
@@ -157,12 +157,25 @@
 
   <!-- Gráfica 2: Control PWM u[k] -->
   <div class="chart-card">
-    <div class="chart-title">2. Esfuerzo de Control PID (PWM 25 kHz)</div>
+    <div class="chart-title">2. Esfuerzo de Control PID hacia MOSFET (PWM 25 kHz)</div>
     <div class="chart-legend">
-      <span class="legend-item"><span class="dot" style="background:#6366f1;"></span>Ciclo u[k] [35% - 98%]</span>
+      <span class="legend-item"><span class="dot" style="background:#6366f1;"></span>Ciclo de Trabajo u[k] (%) [35% - 98%]</span>
     </div>
     <div class="canvas-container">
       <canvas id="canvasPWM"></canvas>
+    </div>
+  </div>
+
+  <!-- Gráfica 3: Supervisor Multigas ENS160 + AHT20 -->
+  <div class="chart-card">
+    <div class="chart-title">3. Supervisor Ambiental Multigas en Cascada (ENS160 + AHT20)</div>
+    <div class="chart-legend">
+      <span class="legend-item"><span class="dot" style="background:#10b981;"></span>eCO2 (ppm)</span>
+      <span class="legend-item"><span class="dot" style="background:#06b6d4;"></span>TVOC (ppb)</span>
+      <span class="legend-item"><span class="dot" style="background:#f97316;"></span>AQI (1 a 5)</span>
+    </div>
+    <div class="canvas-container">
+      <canvas id="canvasGas"></canvas>
     </div>
   </div>
 
@@ -172,14 +185,17 @@
     const TOPIC = "upn/respirador/carlosfz33/datos";
 
     let pausa = false;
-    const MAX_PUNTOS = 400; // ~20 segundos visibles en pantalla
-    let bufferHistorico = []; // Para descargar en .txt
+    const MAX_PUNTOS = 400; // ~20 segundos en pantalla continua
+    let bufferHistorico = []; // Para descarga en .txt
 
     let datos = {
       t: [],
       r: [],
       y: [],
-      u: []
+      u: [],
+      co2: [],
+      voc: [],
+      aqi: []
     };
 
     // Inicializar Canvas
@@ -187,6 +203,8 @@
     const ctxPres = cPres.getContext("2d");
     const cPwm = document.getElementById("canvasPWM");
     const ctxPwm = cPwm.getContext("2d");
+    const cGas = document.getElementById("canvasGas");
+    const ctxGas = cGas.getContext("2d");
 
     function ajustarResolucionCanvas(c) {
       c.width = c.clientWidth * window.devicePixelRatio;
@@ -195,9 +213,11 @@
     window.addEventListener("resize", () => {
       ajustarResolucionCanvas(cPres);
       ajustarResolucionCanvas(cPwm);
+      ajustarResolucionCanvas(cGas);
     });
     ajustarResolucionCanvas(cPres);
     ajustarResolucionCanvas(cPwm);
+    ajustarResolucionCanvas(cGas);
 
     // Conexión MQTT WebSocket
     const badge = document.getElementById("badgeStatus");
@@ -224,11 +244,14 @@
         document.getElementById("txtAQI").textContent = "AQI " + d.aqi;
         document.getElementById("txtTVOC").textContent = "TVOC: " + d.voc + " ppb";
 
-        // Acumular en datos
+        // Acumular series
         datos.t.push(d.t);
         datos.r.push(d.r);
         datos.y.push(d.y);
         datos.u.push(d.u);
+        datos.co2.push(d.co2);
+        datos.voc.push(d.voc);
+        datos.aqi.push(d.aqi);
 
         bufferHistorico.push(`${d.t.toFixed(2)},${d.r.toFixed(2)},${d.y.toFixed(2)},${d.u.toFixed(1)},${d.co2},${d.voc},${d.aqi}`);
 
@@ -237,6 +260,9 @@
           datos.r.shift();
           datos.y.shift();
           datos.u.shift();
+          datos.co2.shift();
+          datos.voc.shift();
+          datos.aqi.shift();
         }
 
         renderGraficas();
@@ -251,7 +277,7 @@
     }
 
     function limpiarDatos() {
-      datos = { t: [], r: [], y: [], u: [] };
+      datos = { t: [], r: [], y: [], u: [], co2: [], voc: [], aqi: [] };
       bufferHistorico = [];
       renderGraficas();
     }
@@ -270,17 +296,26 @@
     }
 
     function renderGraficas() {
+      // 1. Presión r[k] vs y[k] (-0.8 a 1.8 hPa)
       dibujarGrafica(cPres, ctxPres, -0.8, 1.8, [
         { vals: datos.r, color: "#ef4444", dash: [4, 4], width: 2 },
         { vals: datos.y, color: "#38bdf8", dash: [], width: 2.2 }
-      ], "hPa");
+      ]);
 
+      // 2. PWM u[k] (20% a 105%)
       dibujarGrafica(cPwm, ctxPwm, 20, 105, [
         { vals: datos.u, color: "#818cf8", dash: [], width: 2 }
-      ], "%");
+      ]);
+
+      // 3. Gases ENS160: eCO2 (0 a 1200 ppm) y TVOC (0 a 600 ppb) en escala normalizada
+      dibujarGrafica(cGas, ctxGas, 0, 1200, [
+        { vals: datos.co2, color: "#10b981", dash: [], width: 2 },
+        { vals: datos.voc, color: "#06b6d4", dash: [3, 3], width: 1.8 },
+        { vals: datos.aqi.map(v => v * 200), color: "#f97316", dash: [5, 3], width: 2 } // Escala AQI x200 (1=200, 4=800 alerta)
+      ]);
     }
 
-    function dibujarGrafica(canvas, ctx, yMin, yMax, series, unidad) {
+    function dibujarGrafica(canvas, ctx, yMin, yMax, series) {
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
