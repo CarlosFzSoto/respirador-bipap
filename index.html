@@ -62,7 +62,7 @@
 
   .kpis {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
     gap: 10px;
     margin-bottom: 12px;
   }
@@ -110,6 +110,9 @@
   .btn-success { background: #15803d; color: #fff; border-color: #15803d; }
   .btn-success:hover { background: #166534; }
   .btn-warn { background: #d97706; color: #fff; border-color: #d97706; }
+  .btn-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+  .btn-danger:hover { background: #b91c1c; }
+  .btn-danger:disabled { opacity: 0.85; cursor: not-allowed; animation: pulse 1s infinite; }
 
   .chart-card {
     background: var(--card);
@@ -156,7 +159,7 @@
 <header>
   <div class="title-block">
     <h1>PROTOTIPO DE VENTILADOR ASISTENCIAL NO INVASIVO CON SISTEMA BiPAP</h1>
-    <p>Control Discreto PID (ESP32 &bull; T<sub>s</sub> = 50 ms / 20 Hz) &bull; Modo S/T + Supervisor Multigas ENS160 &bull; API REST Local</p>
+    <p>Control Discreto PID (ESP32 &bull; T<sub>s</sub> = 50 ms / 20 Hz) &bull; Modo S/T + Supervisor Multigas ENS160 &bull; Telemetr&iacute;a MQTT IoT</p>
   </div>
   <div class="badges">
     <span id="bConn" class="badge b-live"><span class="dot"></span>CONECTANDO...</span>
@@ -185,23 +188,28 @@
     <div class="kpi">
       <div class="lbl">eCO<sub>2</sub> (ENS160)</div>
       <div class="val" id="vCO2" style="color:var(--green)">400 <span style="font-size:0.85rem">ppm</span></div>
-      <div class="sub">Umbral Alerta: &gt; 800 ppm</div>
+      <div class="sub">Umbral Alerta: &gt; 600 ppm</div>
     </div>
     <div class="kpi">
       <div class="lbl">TVOC (Gases)</div>
       <div class="val" id="vTVOC" style="color:#0369a1">0 <span style="font-size:0.85rem">ppb</span></div>
-      <div class="sub" id="vTemp">Temp: -- &deg;C &bull; HR: --%</div>
+      <div class="sub">Sensor ENS160</div>
     </div>
     <div class="kpi">
       <div class="lbl">&Iacute;ndice AQI</div>
       <div class="val" id="vAQI" style="color:var(--orange)">1</div>
       <div class="sub" id="vAQITxt">Excelente (Alerta &ge; 3)</div>
     </div>
+    <div class="kpi">
+      <div class="lbl">Temp / Hum (AHT20)</div>
+      <div class="val" id="vTempCard" style="color:#0f766e">-- &deg;C</div>
+      <div class="sub" id="vHumCard">Humedad Relativa: --% HR</div>
+    </div>
   </div>
 
   <div class="toolbar">
     <div class="btn-group">
-      <label for="winSel">Ventana:</label>
+      <label for="winSel">Intervalo de tiempo:</label>
       <select id="winSel">
         <option value="30">30 segundos</option>
         <option value="60" selected>60 segundos</option>
@@ -209,6 +217,7 @@
       </select>
       <button id="btnPause" onclick="togglePause()">&#9208; Pausar</button>
       <button onclick="clearData()">&#128465; Limpiar vista</button>
+      <button id="btnAlerta" class="btn-danger" onclick="activarAlertaManual()">&#128680; Alerta Manual (30s)</button>
     </div>
     <div class="btn-group">
       <button class="btn-primary" onclick="savePNG()">&#128247; Guardar Gr&aacute;fica PNG</button>
@@ -243,14 +252,14 @@
       <div class="legend">
         <span class="leg-item"><span class="sw" style="background:#15803d"></span>eCO<sub>2</sub> (ppm)</span>
         <span class="leg-item"><span class="sw-dot" style="color:#0284c7"></span>TVOC (ppb)</span>
-        <span class="leg-item"><span class="sw-dot" style="color:#b91c1c"></span>Umbral eCO<sub>2</sub> (800)</span>
+        <span class="leg-item"><span class="sw-dot" style="color:#b91c1c"></span>Umbral eCO<sub>2</sub> (600)</span>
         <span class="leg-item"><span class="sw-dash" style="color:#ea580c"></span>AQI (1-5)</span>
         <span class="leg-item"><span class="sw-dot" style="color:#ea580c"></span>Umbral AQI (3)</span>
       </div>
     </div>
     <canvas id="cEnv" height="195"></canvas>
     <div class="info-strip">
-      <span><strong>Supervisor en Cascada:</strong> eCO<sub>2</sub> &gt; 800 ppm &oacute; AQI &ge; 3 &rArr; Conmuta a Modo Alerta (IPAP 1.30 / EPAP 0.60 hPa)</span>
+      <span><strong>Supervisor en Cascada:</strong> eCO<sub>2</sub> &gt; 600 ppm &oacute; AQI &ge; 3 &rArr; Conmuta a Modo Alerta (IPAP 1.30 / EPAP 0.60 hPa)</span>
       <span id="ramStat">Muestras en pantalla: 0 &bull; RAM ESP32: 0 / 2000</span>
     </div>
   </div>
@@ -445,10 +454,10 @@ function drawEnv(slice) {
     ctx.fillText(a + ' ' + AQI_LBL[a], pad.l + pw + 6, mapYAqi(a) + 4);
   }
 
-  // Threshold lines: eCO2 = 800 ppm & AQI = 3
+  // Threshold lines: eCO2 = 600 ppm & AQI = 3
   const mapY = v => pad.t + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
   ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 1.6; ctx.setLineDash([3, 4]);
-  ctx.beginPath(); ctx.moveTo(pad.l, mapY(800)); ctx.lineTo(pad.l + pw, mapY(800)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(pad.l, mapY(600)); ctx.lineTo(pad.l + pw, mapY(600)); ctx.stroke();
 
   ctx.strokeStyle = 'rgba(234, 88, 12, 0.75)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
   ctx.beginPath(); ctx.moveTo(pad.l, mapYAqi(3)); ctx.lineTo(pad.l + pw, mapYAqi(3)); ctx.stroke();
@@ -506,7 +515,7 @@ function drawLegLine(ctx, x, y, col, dash, lw) {
 
 function savePNG() {
   const slice = getSlice();
-  const W = 1400, H = 1260;
+  const W = 1400, H = 1315;
   const out = document.createElement('canvas');
   out.width = W; out.height = H;
   const ctx = out.getContext('2d');
@@ -518,9 +527,9 @@ function savePNG() {
   // Título principal idéntico al estilo MATLAB/Python
   ctx.fillStyle = '#0f172a'; ctx.textAlign = 'center';
   ctx.font = 'bold 23px sans-serif';
-  ctx.fillText('Sistema de Control Discreto PID en Lazo Cerrado (ESP32) (Ventana ' + t0 + 's - ' + t1 + 's)', (pxL + pxR) / 2, 38);
+  ctx.fillText('Sistema de Control Discreto PID en Lazo Cerrado (ESP32) (Intervalo de tiempo: ' + t0 + 's - ' + t1 + 's)', (pxL + pxR) / 2, 38);
   ctx.font = 'bold 20px sans-serif';
-  ctx.fillText('Telemetr\u00EDa Wi-Fi API en Tiempo Real (Ts = 50 ms / fs = 20 Hz)', (pxL + pxR) / 2, 66);
+  ctx.fillText('Telemetr\u00EDa Wi-Fi MQTT IoT en Tiempo Real (Ts = 50 ms / fs = 20 Hz)', (pxL + pxR) / 2, 66);
 
   function drawAxesBox(yTop, ph, yMin, yMax, yTicks, yLbl, yCol, fmtY) {
     ctx.fillStyle = '#fafafa'; ctx.fillRect(pxL, yTop, pw, ph);
@@ -609,9 +618,9 @@ function savePNG() {
   ctx.fillStyle = '#ea580c'; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
   ctx.fillText('\u00CDndice Calidad del Aire (AQI)', 0, 0); ctx.restore();
 
-  // Umbrales 800 ppm y AQI 3
+  // Umbrales 600 ppm y AQI 3
   ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 2.2; ctx.setLineDash([4, 5]);
-  ctx.beginPath(); ctx.moveTo(pxL, mapY3(800)); ctx.lineTo(pxR, mapY3(800)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(pxL, mapY3(600)); ctx.lineTo(pxR, mapY3(600)); ctx.stroke();
   ctx.strokeStyle = 'rgba(234,88,12,0.8)'; ctx.lineWidth = 2.0; ctx.setLineDash([4, 5]);
   ctx.beginPath(); ctx.moveTo(pxL, mapYAqi(3)); ctx.lineTo(pxR, mapYAqi(3)); ctx.stroke();
   ctx.setLineDash([]);
@@ -627,17 +636,26 @@ function savePNG() {
     slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapYAqi(p.a); if (i === 0) ctx.moveTo(x, y); else { ctx.lineTo(x, mapYAqi(slice.pts[i - 1].a)); ctx.lineTo(x, y); } });
     ctx.stroke(); ctx.setLineDash([]);
   }
-  // Cartel verde abajo-izquierda + Leyenda 2 columnas abajo-derecha (Foto 5)
+  // Cartel verde abajo-izquierda + Cuadro AHT20 (Temperatura y Humedad) + Leyenda 2 columnas abajo-derecha
   rRect(ctx, pxL, y3 + h3 + 56, 470, 56, 8, '#dcfce7', '#4ade80');
   ctx.fillStyle = '#0f172a'; ctx.font = '13.5px sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('Supervisor Multigas (Cascada): eCO2 > 800 ppm \u00F3 AQI >= 3', pxL + 14, y3 + h3 + 79);
+  ctx.fillText('Supervisor Multigas (Cascada): eCO2 > 600 ppm \u00F3 AQI >= 3', pxL + 14, y3 + h3 + 79);
   ctx.fillText('=> Conmuta a modo alerta (IPAP 1.3 / EPAP 0.6 hPa)', pxL + 14, y3 + h3 + 100);
+
+  const ultPt = slice.pts.length ? slice.pts[slice.pts.length - 1] : null;
+  const tMostrar = (ultPt && ultPt.temp != null) ? ultPt.temp.toFixed(1) : (lastTemp != null ? lastTemp.toFixed(1) : '--');
+  const hMostrar = (ultPt && ultPt.hum != null) ? Math.round(ultPt.hum) : (lastHum != null ? Math.round(lastHum) : '--');
+  rRect(ctx, pxL, y3 + h3 + 120, 470, 48, 8, '#f0fdfa', '#14b8a6');
+  ctx.fillStyle = '#0f172a'; ctx.font = 'bold 13.5px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('Sensor Ambiental AHT20:  Temp: ' + tMostrar + ' \u00B0C  |  Humedad Relativa: ' + hMostrar + '% HR', pxL + 14, y3 + h3 + 141);
+  ctx.font = '12.5px sans-serif'; ctx.fillStyle = '#334155';
+  ctx.fillText('Compensaci\u00F3n t\u00E9rmica y de humedad activa hacia ENS160 (I2C)', pxL + 14, y3 + h3 + 159);
 
   rRect(ctx, pxR - 490, y3 + h3 + 54, 490, 74, 6, '#ffffff', '#cbd5e1');
   ctx.font = '13px sans-serif'; ctx.fillStyle = '#0f172a';
   drawLegLine(ctx, pxR - 476, y3 + h3 + 72, '#15803d', [], 2.6); ctx.fillText('eCO2 (ppm) [ENS160]', pxR - 442, y3 + h3 + 76);
   drawLegLine(ctx, pxR - 476, y3 + h3 + 93, '#0284c7', [6,3,2,3], 2.0); ctx.fillText('TVOC (ppb)', pxR - 442, y3 + h3 + 97);
-  drawLegLine(ctx, pxR - 476, y3 + h3 + 114, '#b91c1c', [3,4], 2.2); ctx.fillText('Umbral Alerta eCO2 (800 ppm)', pxR - 442, y3 + h3 + 118);
+  drawLegLine(ctx, pxR - 476, y3 + h3 + 114, '#b91c1c', [3,4], 2.2); ctx.fillText('Umbral Alerta eCO2 (600 ppm)', pxR - 442, y3 + h3 + 118);
   drawLegLine(ctx, pxR - 220, y3 + h3 + 72, '#ea580c', [7,4], 2.4); ctx.fillText('\u00CDndice AQI (1 a 5)', pxR - 186, y3 + h3 + 76);
   drawLegLine(ctx, pxR - 220, y3 + h3 + 93, '#ea580c', [3,4], 2.0); ctx.fillText('Umbral Alerta AQI (3)', pxR - 186, y3 + h3 + 97);
 
@@ -650,6 +668,34 @@ function savePNG() {
 // Conexion MQTT WebSocket en vivo a HiveMQ
 const BROKER_WS = "wss://broker.hivemq.com:8884/mqtt";
 const TOPIC = "upn/respirador/carlosfz33/datos";
+const TOPIC_CMD = "upn/respirador/carlosfz33/cmd";
+let lastTemp = null;
+let lastHum = null;
+let alertaTimer = null;
+
+function activarAlertaManual() {
+  if (!client || !client.connected) {
+    alert("Esperando conexi\u00F3n MQTT con el broker...");
+    return;
+  }
+  client.publish(TOPIC_CMD, "ALERTA_30S");
+  const btn = document.getElementById("btnAlerta");
+  let restantes = 30;
+  btn.disabled = true;
+  btn.innerHTML = "&#128680; Alerta Activa (" + restantes + "s)";
+  if (alertaTimer) clearInterval(alertaTimer);
+  alertaTimer = setInterval(() => {
+    restantes--;
+    if (restantes > 0) {
+      btn.innerHTML = "&#128680; Alerta Activa (" + restantes + "s)";
+    } else {
+      clearInterval(alertaTimer);
+      alertaTimer = null;
+      btn.disabled = false;
+      btn.innerHTML = "&#128680; Alerta Manual (30s)";
+    }
+  }, 1000);
+}
 
 const client = mqtt.connect(BROKER_WS);
 
@@ -676,25 +722,30 @@ client.on("message", (topic, message) => {
     bFase.className = "badge " + (esIpap ? "b-ipap" : "b-epap");
     bFase.textContent = "FASE: " + (esIpap ? "IPAP" : "EPAP");
 
-    const alerta = (j.co2 > 800) || (j.aqi >= 3);
+    const alerta = (j.alerta === 1) || (j.co2 > 600) || (j.aqi >= 3);
     const bEnv = document.getElementById("bEnv");
     bEnv.className = "badge " + (alerta ? "b-aler" : "b-norm");
     bEnv.textContent = alerta ? "ALERTA AMBIENTAL" : "MODO NORMAL";
 
+    // Temperatura y Humedad reales del AHT20
+    if (typeof j.temp === "number") lastTemp = j.temp;
+    if (typeof j.hum === "number") lastHum = j.hum;
+
     // KPIs
     document.getElementById("vY").innerHTML = j.y.toFixed(2) + ' <span style="font-size:0.85rem">hPa</span>';
     document.getElementById("vR").innerHTML = j.r.toFixed(2) + ' <span style="font-size:0.85rem">hPa</span>';
-    document.getElementById("vRsub").textContent = 'Modo S/T • ' + (alerta ? 'Alerta (1.3/0.6)' : 'Normal (1.0/0.45)');
+    document.getElementById("vRsub").textContent = 'Modo S/T \u2022 ' + (alerta ? 'Alerta (1.3/0.6)' : 'Normal (1.0/0.45)');
     document.getElementById("vU").textContent = j.u.toFixed(1) + '%';
     document.getElementById("pwmBar").style.width = Math.min(100, Math.max(0, j.u)) + '%';
     document.getElementById("vCO2").innerHTML = Math.round(j.co2) + ' <span style="font-size:0.85rem">ppm</span>';
     document.getElementById("vTVOC").innerHTML = Math.round(j.voc) + ' <span style="font-size:0.85rem">ppb</span>';
-    document.getElementById("vTemp").textContent = 'Temp: ' + (j.temp ? j.temp.toFixed(1) : '30.4') + ' °C • HR: ' + (j.hum ? Math.round(j.hum) : '66') + '%';
     document.getElementById("vAQI").textContent = j.aqi;
-    document.getElementById("vAQITxt").textContent = (AQI_LBL[j.aqi] || '--') + ' (Alerta ≥ 3)';
+    document.getElementById("vAQITxt").textContent = (AQI_LBL[j.aqi] || '--') + ' (Alerta \u2265 3)';
+    document.getElementById("vTempCard").innerHTML = (lastTemp != null ? lastTemp.toFixed(1) : '--') + ' <span style="font-size:0.85rem">&deg;C</span>';
+    document.getElementById("vHumCard").textContent = 'Humedad Relativa: ' + (lastHum != null ? Math.round(lastHum) : '--') + '% HR';
 
     if (!paused) {
-      data.push({ t: j.t, r: j.r, y: j.y, u: j.u, c: j.co2, v: j.voc, a: j.aqi });
+      data.push({ t: j.t, r: j.r, y: j.y, u: j.u, c: j.co2, v: j.voc, a: j.aqi, temp: lastTemp, hum: lastHum });
       if (data.length > MAX_PTS) {
         data = data.slice(data.length - MAX_PTS);
       }
