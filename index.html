@@ -62,7 +62,7 @@
 
   .kpis {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
     gap: 10px;
     margin-bottom: 12px;
   }
@@ -201,9 +201,14 @@
       <div class="sub" id="vAQITxt">Excelente (Alerta &ge; 3)</div>
     </div>
     <div class="kpi">
-      <div class="lbl">Temp / Hum (AHT20)</div>
-      <div class="val" id="vTempCard" style="color:#0f766e">-- &deg;C</div>
-      <div class="sub" id="vHumCard">Humedad Relativa: --% HR</div>
+      <div class="lbl">Temperatura</div>
+      <div class="val" id="vTempCard" style="color:#0f766e">-- <span style="font-size:0.85rem">&deg;C</span></div>
+      <div class="sub">Sensor AHT20</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Humedad Relativa</div>
+      <div class="val" id="vHumCard" style="color:#0284c7">-- <span style="font-size:0.85rem">% HR</span></div>
+      <div class="sub">Sensor AHT20</div>
     </div>
   </div>
 
@@ -742,7 +747,7 @@ client.on("message", (topic, message) => {
     document.getElementById("vAQI").textContent = j.aqi;
     document.getElementById("vAQITxt").textContent = (AQI_LBL[j.aqi] || '--') + ' (Alerta \u2265 3)';
     document.getElementById("vTempCard").innerHTML = (lastTemp != null ? lastTemp.toFixed(1) : '--') + ' <span style="font-size:0.85rem">&deg;C</span>';
-    document.getElementById("vHumCard").textContent = 'Humedad Relativa: ' + (lastHum != null ? Math.round(lastHum) : '--') + '% HR';
+    document.getElementById("vHumCard").innerHTML = (lastHum != null ? Math.round(lastHum) : '--') + ' <span style="font-size:0.85rem">% HR</span>';
 
     if (!paused) {
       data.push({ t: j.t, r: j.r, y: j.y, u: j.u, c: j.co2, v: j.voc, a: j.aqi, temp: lastTemp, hum: lastHum });
