@@ -1,678 +1,770 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aplastadora Neumática 3D — Telemetría ESP32 + VL53L0X</title>
-  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-  <style>
-    :root {
-      --bg: #0b0f17;
-      --panel: #131a26;
-      --border: #233047;
-      --accent: #00e5ff;
-      --green: #00e676;
-      --red: #ff3d57;
-      --amber: #ffb300;
-      --text: #e2e8f0;
-      --muted: #8b9bb4;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px 20px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-    }
-    .brand h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.5px; }
-    .brand span { font-size: 0.78rem; color: var(--muted); }
-    .badge {
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(255, 61, 87, 0.15);
-      color: var(--red);
-      border: 1px solid rgba(255, 61, 87, 0.4);
-    }
-    .badge.online {
-      background: rgba(0, 230, 118, 0.15);
-      color: var(--green);
-      border-color: rgba(0, 230, 118, 0.4);
-    }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<title>SCADA BiPAP ESP32 - Control Discreto PID</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --blue: #0284c7;
+    --red: #dc2626;
+    --purple: #4338ca;
+    --green: #15803d;
+    --orange: #ea580c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding-bottom: 24px;
+  }
+  header {
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+    color: #fff;
+    padding: 14px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 2px 10px rgba(15,23,42,0.2);
+  }
+  .title-block h1 { font-size: 1.08rem; letter-spacing: 0.3px; }
+  .title-block p { font-size: 0.78rem; color: #94a3b8; margin-top: 2px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .badge {
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .b-live { background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; }
+  .b-off  { background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+  .b-ipap { background: #0369a1; color: #e0f2fe; }
+  .b-epap { background: #0f766e; color: #ccfbf1; }
+  .b-norm { background: #14532d; color: #bbf7d0; }
+  .b-aler { background: #991b1b; color: #fee2e2; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.6; } }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
-    main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1fr 340px;
-      overflow: hidden;
-    }
-    #canvas-container {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      background: radial-gradient(circle at center, #182235 0%, #090d14 100%);
-    }
-    .overlay-hint {
-      position: absolute;
-      bottom: 14px;
-      left: 16px;
-      font-size: 0.75rem;
-      color: var(--muted);
-      background: rgba(11, 15, 23, 0.75);
-      padding: 6px 10px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      pointer-events: none;
-    }
-    aside {
-      background: var(--panel);
-      border-left: 1px solid var(--border);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      overflow-y: auto;
-    }
-    .card {
-      background: rgba(11, 15, 23, 0.6);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-    }
-    .card-title {
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      color: var(--muted);
-      margin-bottom: 8px;
-    }
-    .metric-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 6px;
-    }
-    .metric-val { font-size: 1.5rem; font-weight: 700; color: var(--accent); }
-    .metric-sub { font-size: 0.85rem; color: var(--muted); }
-    .status-pill {
-      display: inline-block;
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      background: #1e293b;
-      color: var(--text);
-    }
-    .status-pill.active { background: rgba(0, 230, 118, 0.2); color: var(--green); }
-    .status-pill.alert { background: rgba(255, 179, 0, 0.2); color: var(--amber); }
+  .container { max-width: 1240px; margin: 14px auto; padding: 0 14px; }
 
-    .control-group { display: flex; gap: 8px; margin-top: 8px; }
-    input[type="number"] {
-      flex: 1;
-      background: #0b0f17;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 8px 10px;
-      border-radius: 6px;
-      font-size: 0.9rem;
-    }
-    button {
-      cursor: pointer;
-      border: none;
-      border-radius: 6px;
-      padding: 8px 12px;
-      font-weight: 600;
-      font-size: 0.85rem;
-      transition: opacity 0.15s;
-    }
-    button:hover { opacity: 0.88; }
-    .btn-primary { background: var(--accent); color: #05101a; }
-    .btn-demo { background: var(--green); color: #051a0e; width: 100%; padding: 10px; font-size: 0.9rem; }
-    .btn-warn { background: rgba(255, 179, 0, 0.2); color: var(--amber); border: 1px solid rgba(255, 179, 0, 0.4); flex: 1; }
-    .btn-danger { background: rgba(255, 61, 87, 0.2); color: var(--red); border: 1px solid rgba(255, 61, 87, 0.4); flex: 1; }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 13px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .kpi .lbl { font-size: 0.73rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+  .kpi .val { font-size: 1.48rem; font-weight: 800; margin-top: 2px; line-height: 1.15; }
+  .kpi .sub { font-size: 0.73rem; color: var(--muted); margin-top: 3px; }
+  .pwm-bar { height: 6px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin-top: 5px; }
+  .pwm-fill { height: 100%; background: var(--purple); width: 50%; transition: width 0.15s; }
 
-    @media (max-width: 860px) {
-      main { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
-      aside { border-left: none; border-top: 1px solid var(--border); }
-    }
-  </style>
+  .toolbar {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 14px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .btn-group { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  .toolbar label { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+  button, select {
+    padding: 6px 12px;
+    border-radius: 7px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  button:hover { background: #e2e8f0; }
+  .btn-primary { background: #0284c7; color: #fff; border-color: #0284c7; }
+  .btn-primary:hover { background: #0369a1; }
+  .btn-success { background: #15803d; color: #fff; border-color: #15803d; }
+  .btn-success:hover { background: #166534; }
+  .btn-warn { background: #d97706; color: #fff; border-color: #d97706; }
+  .btn-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+  .btn-danger:hover { background: #b91c1c; }
+  .btn-danger:disabled { opacity: 0.85; cursor: not-allowed; animation: pulse 1s infinite; }
+
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px 8px 12px;
+    margin-bottom: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .chart-hdr {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .chart-hdr h2 { font-size: 0.88rem; color: #1e293b; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.74rem; color: #334155; font-weight: 600; }
+  .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 16px; height: 3px; display: inline-block; border-radius: 2px; }
+  .sw-dash { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px); height: 3px; width: 18px; }
+  .sw-dot  { background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 5px); height: 3px; width: 18px; }
+
+  canvas { width: 100%; display: block; border-radius: 6px; background: #fafafa; border: 1px solid #e2e8f0; }
+
+  .info-strip {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-top: 6px;
+    padding: 6px 10px;
+    background: #ecfdf5;
+    border: 1px solid #86efac;
+    border-radius: 7px;
+  }
+</style>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <div>
-        <h1>APLASTADORA NEUMÁTICA 3D — CETPRO LIBERTADORES</h1>
-        <span>ESP32 + Sensor Láser VL53L0X + Válvula 5/2 AST + Cilindro FESTO + Compresora</span>
+
+<header>
+  <div class="title-block">
+    <h1>PROTOTIPO DE VENTILADOR ASISTENCIAL NO INVASIVO CON SISTEMA BiPAP</h1>
+    <p>Control Discreto PID (ESP32 &bull; T<sub>s</sub> = 50 ms / 20 Hz) &bull; Modo S/T + Supervisor Multigas ENS160 &bull; Telemetr&iacute;a MQTT IoT</p>
+  </div>
+  <div class="badges">
+    <span id="bConn" class="badge b-live"><span class="dot"></span>CONECTANDO...</span>
+    <span id="bFase" class="badge b-ipap">FASE: IPAP</span>
+    <span id="bEnv"  class="badge b-norm">MODO NORMAL</span>
+  </div>
+</header>
+
+<div class="container">
+  <div class="kpis">
+    <div class="kpi">
+      <div class="lbl">Presi&oacute;n Real y[k]</div>
+      <div class="val" id="vY" style="color:var(--blue)">0.00 <span style="font-size:0.85rem">hPa</span></div>
+      <div class="sub">MPX5010DP + LM358 (Av=9.2)</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Consigna r[k]</div>
+      <div class="val" id="vR" style="color:var(--red)">1.00 <span style="font-size:0.85rem">hPa</span></div>
+      <div class="sub" id="vRsub">Modo S/T &bull; Normal</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Esfuerzo PWM u[k]</div>
+      <div class="val" id="vU" style="color:var(--purple)">72.0%</div>
+      <div class="pwm-bar"><div class="pwm-fill" id="pwmBar"></div></div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">eCO<sub>2</sub> (ENS160)</div>
+      <div class="val" id="vCO2" style="color:var(--green)">400 <span style="font-size:0.85rem">ppm</span></div>
+      <div class="sub">Umbral Alerta: &gt; 600 ppm</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">TVOC (Gases)</div>
+      <div class="val" id="vTVOC" style="color:#0369a1">0 <span style="font-size:0.85rem">ppb</span></div>
+      <div class="sub">Sensor ENS160</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">&Iacute;ndice AQI</div>
+      <div class="val" id="vAQI" style="color:var(--orange)">1</div>
+      <div class="sub" id="vAQITxt">Excelente (Alerta &ge; 3)</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Temperatura</div>
+      <div class="val" id="vTempCard" style="color:#0f766e">-- <span style="font-size:0.85rem">&deg;C</span></div>
+      <div class="sub">Sensor AHT20</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Humedad Relativa</div>
+      <div class="val" id="vHumCard" style="color:#0284c7">-- <span style="font-size:0.85rem">% HR</span></div>
+      <div class="sub">Sensor AHT20</div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="btn-group">
+      <label for="winSel">Intervalo de tiempo:</label>
+      <select id="winSel">
+        <option value="30">30 segundos</option>
+        <option value="60" selected>60 segundos</option>
+        <option value="100">100 segundos (RAM completa)</option>
+      </select>
+      <button id="btnPause" onclick="togglePause()">&#9208; Pausar</button>
+      <button onclick="clearData()">&#128465; Limpiar vista</button>
+      <button id="btnAlerta" class="btn-danger" onclick="activarAlertaManual()">&#128680; Alerta Manual (30s)</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn-primary" onclick="savePNG()">&#128247; Guardar Gr&aacute;fica PNG</button>
+      <button class="btn-success" onclick="downloadCSV()">&#11015; Descargar RAM (.txt Python)</button>
+    </div>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-hdr">
+      <h2>1. Lazo R&aacute;pido de Presi&oacute;n en Mascarilla (T<sub>s</sub> = 50 ms / 20 Hz)</h2>
+      <div class="legend">
+        <span class="leg-item"><span class="sw-dash" style="color:#dc2626"></span>Consigna r[k] (Normal 1.0/0.45 | Alerta 1.3/0.6 hPa)</span>
+        <span class="leg-item"><span class="sw" style="background:#0284c7"></span>Presi&oacute;n Real y[k]</span>
       </div>
     </div>
-    <div id="mqtt-badge" class="badge">
-      <div class="dot"></div>
-      <span id="mqtt-text">Conectando MQTT...</span>
+    <canvas id="cPres" height="215"></canvas>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-hdr">
+      <h2>2. Esfuerzo de Control PID Discreto hacia MOSFET IRLB8721 (PWM 25 kHz)</h2>
+      <div class="legend">
+        <span class="leg-item"><span class="sw" style="background:#4338ca"></span>Ciclo de Trabajo u[k] (%) [Anti-Windup 35% - 98%]</span>
+      </div>
     </div>
-  </header>
+    <canvas id="cPwm" height="155"></canvas>
+  </div>
 
-  <main>
-    <div id="canvas-container">
-      <div class="overlay-hint">🖱️ Arrastra para rotar · Rueda para zoom · Clic derecho para mover</div>
+  <div class="chart-card">
+    <div class="chart-hdr">
+      <h2>3. Supervisor Ambiental Multigas en Cascada (ENS160 + AHT20 &bull; 1 Hz)</h2>
+      <div class="legend">
+        <span class="leg-item"><span class="sw" style="background:#15803d"></span>eCO<sub>2</sub> (ppm)</span>
+        <span class="leg-item"><span class="sw-dot" style="color:#0284c7"></span>TVOC (ppb)</span>
+        <span class="leg-item"><span class="sw-dot" style="color:#b91c1c"></span>Umbral eCO<sub>2</sub> (600)</span>
+        <span class="leg-item"><span class="sw-dash" style="color:#ea580c"></span>AQI (1-5)</span>
+        <span class="leg-item"><span class="sw-dot" style="color:#ea580c"></span>Umbral AQI (3)</span>
+      </div>
     </div>
+    <canvas id="cEnv" height="195"></canvas>
+    <div class="info-strip">
+      <span><strong>Supervisor en Cascada:</strong> eCO<sub>2</sub> &gt; 600 ppm &oacute; AQI &ge; 3 &rArr; Conmuta a Modo Alerta (IPAP 1.30 / EPAP 0.60 hPa)</span>
+      <span id="ramStat">Muestras en pantalla: 0 &bull; RAM ESP32: 0 / 2000</span>
+    </div>
+  </div>
+</div>
 
-    <aside>
-      <div class="card">
-        <div class="card-title">Lectura Sensor Láser VL53L0X</div>
-        <div class="metric-row">
-          <span class="metric-val" id="val-dist">--.-- cm</span>
-          <span class="metric-sub">Umbral: <strong id="val-umbral">25.00</strong> cm</span>
-        </div>
-        <div id="val-estado" class="status-pill">ESPERANDO DATOS...</div>
-      </div>
+<script>
+const AQI_LBL = ['', 'Excelente', 'Bueno', 'Moderado', 'Pobre', 'Peligroso'];
+const MAX_PTS = 2000;
+let data = []; // {t, r, y, u, c, v, a}
+let lastSeq = 0;
+let paused = false;
+let windowSec = 60;
+let inFlight = false;
 
-      <div class="card">
-        <div class="card-title">Actuadores y Producción</div>
-        <div class="metric-row">
-          <span>Relé / Electroválvula 5/2:</span>
-          <span id="val-rele" class="status-pill">APAGADO</span>
-        </div>
-        <div class="metric-row" style="margin-top:8px;">
-          <span>Sensor I2C:</span>
-          <span id="val-sensor" class="status-pill">--</span>
-        </div>
-        <div class="metric-row" style="margin-top:8px;">
-          <span>Latas Compactadas:</span>
-          <span class="metric-val" id="val-conteo" style="font-size:1.3rem;">0</span>
-        </div>
-      </div>
+document.getElementById('winSel').addEventListener('change', e => {
+  windowSec = parseInt(e.target.value, 10);
+  drawAll();
+});
 
-      <div class="card">
-        <div class="card-title">Simulación 3D</div>
-        <button class="btn-demo" onclick="triggerCanAnimation()">▶ Simular Lata (Demo 3D)</button>
-      </div>
+function togglePause() {
+  paused = !paused;
+  const b = document.getElementById('btnPause');
+  b.innerHTML = paused ? '&#9654; Reanudar' : '&#9208; Pausar';
+  b.className = paused ? 'btn-warn' : '';
+}
 
-      <div class="card">
-        <div class="card-title">Calibración Remota (ESP32)</div>
-        <div class="control-group">
-          <input type="number" id="input-umbral" step="0.5" min="2" max="120" value="25.0" />
-          <button class="btn-primary" onclick="enviarUmbral()">Aplicar</button>
-        </div>
-        <div class="control-group" style="margin-top:10px;">
-          <button class="btn-warn" onclick="enviarComando('reset')">Reset Sensor</button>
-          <button class="btn-danger" onclick="enviarComando('reset_conteo')">Cero Conteo</button>
-        </div>
-      </div>
-    </aside>
-  </main>
+function clearData() {
+  data = [];
+  drawAll();
+}
 
-  <script>
-    // ============================================================
-    // 1. CONEXION MQTT OVER WEBSOCKETS (HIVEMQ PUBLIC BROKER)
-    // ============================================================
-    const TOPIC_TEL = "cetpro/aplastadora/telemetry";
-    const TOPIC_CMD = "cetpro/aplastadora/cmd";
-    const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", {
-      clientId: "Web3D_Aplastadora_" + Math.random().toString(16).slice(2, 8)
-    });
+function downloadCSV() {
+  if (data.length === 0) {
+    alert("No hay muestras aun para descargar.");
+    return;
+  }
+  let txt = "tiempo_s,consigna_rk,presion_yk,pwm_uk,eco2_ppm,tvoc_ppb,aqi\n";
+  for (const d of data) {
+    txt += d.t.toFixed(2) + "," + d.r.toFixed(2) + "," + d.y.toFixed(2) + "," + d.u.toFixed(1) + "," + Math.round(d.c) + "," + Math.round(d.v) + "," + d.a + "\n";
+  }
+  const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "datos_ram_bipap_" + Date.now() + ".txt";
+  a.click();
+}
 
-    const badge = document.getElementById("mqtt-badge");
-    const badgeText = document.getElementById("mqtt-text");
+function setupCanvas(canvas) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (!canvas.dataset.h) {
+    canvas.dataset.h = canvas.getAttribute('height') || '220';
+  }
+  const h = parseInt(canvas.dataset.h, 10);
+  canvas.style.height = h + 'px';
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(280, Math.floor(rect.width));
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
 
-    client.on("connect", () => {
-      badge.classList.add("online");
-      badgeText.textContent = "MQTT Conectado";
-      client.subscribe(TOPIC_TEL);
-    });
+function getSlice() {
+  if (data.length === 0) return { pts: [], tMin: 0, tMax: windowSec };
+  const tMax = data[data.length - 1].t;
+  const tMin = Math.max(data[0].t, tMax - windowSec);
+  const pts = data.filter(p => p.t >= tMin);
+  return { pts, tMin, tMax: Math.max(tMax, tMin + 1) };
+}
 
-    client.on("offline", () => {
-      badge.classList.remove("online");
-      badgeText.textContent = "MQTT Desconectado";
-    });
+function drawGrid(ctx, pad, pw, ph, tMin, tMax, yMin, yMax, yTicks, fmtY, yColor) {
+  ctx.fillStyle = '#fafafa';
+  ctx.fillRect(0, 0, pad.l + pw + pad.r, pad.t + ph + pad.b);
 
-    let lastLataState = false;
-    let esp32Online = false;
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 0.8;
+  ctx.setLineDash([4, 4]);
 
-    client.on("message", (topic, message) => {
-      if (topic !== TOPIC_TEL) return;
-      esp32Online = true;
-      try {
-        const data = JSON.parse(message.toString());
-        document.getElementById("val-dist").textContent =
-          data.dist >= 199 ? "> 200 cm" : data.dist.toFixed(2) + " cm";
-        document.getElementById("val-umbral").textContent = data.umbral.toFixed(2);
-        document.getElementById("val-conteo").textContent = data.conteo;
+  // Vertical time grid
+  const nX = 6;
+  ctx.font = '11px sans-serif';
+  ctx.fillStyle = '#334155';
+  ctx.textAlign = 'center';
+  for (let i = 0; i <= nX; i++) {
+    const tv = tMin + (tMax - tMin) * (i / nX);
+    const x = pad.l + pw * (i / nX);
+    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+    ctx.fillText(tv.toFixed(0) + 's', x, pad.t + ph + 16);
+  }
 
-        const elEstado = document.getElementById("val-estado");
-        elEstado.textContent = data.estado;
-        elEstado.className = "status-pill " + (data.lata ? "alert" : "active");
+  // Horizontal Y grid
+  ctx.textAlign = 'right';
+  ctx.fillStyle = yColor || '#334155';
+  for (const yv of yTicks) {
+    const y = pad.t + ph - ((yv - yMin) / (yMax - yMin)) * ph;
+    if (y < pad.t - 2 || y > pad.t + ph + 2) continue;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+    ctx.fillText(fmtY(yv), pad.l - 7, y + 4);
+  }
+  ctx.setLineDash([]);
 
-        const elRele = document.getElementById("val-rele");
-        elRele.textContent = data.rele ? "ACTIVADO (PULSO)" : "APAGADO";
-        elRele.className = "status-pill " + (data.rele ? "alert" : "");
+  // Frame border
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(pad.l, pad.t, pw, ph);
+}
 
-        const elSensor = document.getElementById("val-sensor");
-        elSensor.textContent = data.sensorOk ? "VL53L0X OK" : "RESET XSHUT";
-        elSensor.className = "status-pill " + (data.sensorOk ? "active" : "alert");
+function drawPressure(slice) {
+  const { ctx, w, h } = setupCanvas(document.getElementById('cPres'));
+  const pad = { l: 52, r: 22, t: 12, b: 24 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const yMin = -0.8, yMax = 2.0;
+  const yTicks = [-0.5, 0.0, 0.5, 1.0, 1.5, 2.0];
+  drawGrid(ctx, pad, pw, ph, slice.tMin, slice.tMax, yMin, yMax, yTicks, v => v.toFixed(1), '#1e293b');
 
-        if (data.lata && !lastLataState) {
-          triggerCanAnimation();
-        }
-        lastLataState = data.lata;
-      } catch (e) {
-        console.error("Error JSON MQTT:", e);
+  // 0 hPa solid reference
+  const y0 = pad.t + ph - ((0 - yMin) / (yMax - yMin)) * ph;
+  ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(pad.l, y0); ctx.lineTo(pad.l + pw, y0); ctx.stroke();
+
+  if (slice.pts.length < 2) return;
+  const mapX = t => pad.l + ((t - slice.tMin) / (slice.tMax - slice.tMin)) * pw;
+  const mapY = v => pad.t + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
+
+  // Setpoint r[k] red dashed
+  ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2.1; ctx.setLineDash([7, 4]);
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.r); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Measured pressure y[k] blue solid
+  ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.y); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+}
+
+function drawPWM(slice) {
+  const { ctx, w, h } = setupCanvas(document.getElementById('cPwm'));
+  const pad = { l: 52, r: 22, t: 10, b: 24 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const yMin = 20, yMax = 105;
+  const yTicks = [20, 40, 60, 80, 100];
+  drawGrid(ctx, pad, pw, ph, slice.tMin, slice.tMax, yMin, yMax, yTicks, v => v + '%', '#1e293b');
+
+  if (slice.pts.length < 2) return;
+  const mapX = t => pad.l + ((t - slice.tMin) / (slice.tMax - slice.tMin)) * pw;
+  const mapY = v => pad.t + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
+
+  // Soft purple area fill
+  ctx.fillStyle = 'rgba(67, 56, 202, 0.10)';
+  ctx.beginPath();
+  ctx.moveTo(mapX(slice.pts[0].t), pad.t + ph);
+  slice.pts.forEach(p => ctx.lineTo(mapX(p.t), mapY(p.u)));
+  ctx.lineTo(mapX(slice.pts[slice.pts.length - 1].t), pad.t + ph);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#4338ca'; ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.u); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+}
+
+function drawEnv(slice) {
+  const { ctx, w, h } = setupCanvas(document.getElementById('cEnv'));
+  const pad = { l: 52, r: 88, t: 10, b: 24 };
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+  let maxVal = 1100;
+  for (const p of slice.pts) {
+    const mx = Math.max(p.c, p.v);
+    if (mx + 150 > maxVal) maxVal = Math.ceil((mx + 150) / 200) * 200;
+  }
+  const yMin = 0, yMax = maxVal;
+  const step = maxVal > 1600 ? 400 : 200;
+  const yTicks = [];
+  for (let v = 0; v <= yMax; v += step) yTicks.push(v);
+
+  drawGrid(ctx, pad, pw, ph, slice.tMin, slice.tMax, yMin, yMax, yTicks, v => v, '#15803d');
+
+  // Right axis AQI (0.5 to 5.5)
+  const mapYAqi = a => pad.t + ph - ((a - 0.5) / 5.0) * ph;
+  ctx.font = 'bold 10.5px sans-serif';
+  ctx.fillStyle = '#ea580c';
+  ctx.textAlign = 'left';
+  for (let a = 1; a <= 5; a++) {
+    ctx.fillText(a + ' ' + AQI_LBL[a], pad.l + pw + 6, mapYAqi(a) + 4);
+  }
+
+  // Threshold lines: eCO2 = 600 ppm & AQI = 3
+  const mapY = v => pad.t + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
+  ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 1.6; ctx.setLineDash([3, 4]);
+  ctx.beginPath(); ctx.moveTo(pad.l, mapY(600)); ctx.lineTo(pad.l + pw, mapY(600)); ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(234, 88, 12, 0.75)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
+  ctx.beginPath(); ctx.moveTo(pad.l, mapYAqi(3)); ctx.lineTo(pad.l + pw, mapYAqi(3)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (slice.pts.length < 2) return;
+  const mapX = t => pad.l + ((t - slice.tMin) / (slice.tMax - slice.tMin)) * pw;
+
+  // TVOC blue dash-dot
+  ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 3, 2, 3]);
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+
+  // eCO2 green solid
+  ctx.strokeStyle = '#15803d'; ctx.lineWidth = 2.1; ctx.setLineDash([]);
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY(p.c); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+
+  // AQI orange dashed step
+  ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 2.0; ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  slice.pts.forEach((p, i) => {
+    const x = mapX(p.t), y = mapYAqi(p.a);
+    if (i === 0) { ctx.moveTo(x, y); }
+    else { ctx.lineTo(x, mapYAqi(slice.pts[i - 1].a)); ctx.lineTo(x, y); }
+  });
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawAll() {
+  const slice = getSlice();
+  drawPressure(slice);
+  drawPWM(slice);
+  drawEnv(slice);
+}
+
+function rRect(ctx, x, y, w, h, r, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.4; ctx.stroke(); }
+}
+
+function drawLegLine(ctx, x, y, col, dash, lw) {
+  ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = lw || 2.5;
+  ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 26, y); ctx.stroke();
+  ctx.restore();
+}
+
+function savePNG() {
+  const slice = getSlice();
+  const W = 1400, H = 1315;
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+
+  const pxL = 115, pxR = 1170, pw = pxR - pxL;
+  const t0 = Math.round(slice.tMin), t1 = Math.round(slice.tMax);
+
+  // Título principal idéntico al estilo MATLAB/Python
+  ctx.fillStyle = '#0f172a'; ctx.textAlign = 'center';
+  ctx.font = 'bold 23px sans-serif';
+  ctx.fillText('Sistema de Control Discreto PID en Lazo Cerrado (ESP32) (Intervalo de tiempo: ' + t0 + 's - ' + t1 + 's)', (pxL + pxR) / 2, 38);
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('Telemetr\u00EDa Wi-Fi MQTT IoT en Tiempo Real (Ts = 50 ms / fs = 20 Hz)', (pxL + pxR) / 2, 66);
+
+  function drawAxesBox(yTop, ph, yMin, yMax, yTicks, yLbl, yCol, fmtY) {
+    ctx.fillStyle = '#fafafa'; ctx.fillRect(pxL, yTop, pw, ph);
+    ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1; ctx.setLineDash([5, 5]);
+    ctx.font = '14px sans-serif'; ctx.fillStyle = '#1e293b'; ctx.textAlign = 'center';
+    for (let i = 0; i <= 6; i++) {
+      const tv = slice.tMin + (slice.tMax - slice.tMin) * (i / 6);
+      const x = pxL + pw * (i / 6);
+      ctx.beginPath(); ctx.moveTo(x, yTop); ctx.lineTo(x, yTop + ph); ctx.stroke();
+      ctx.fillText((tv - slice.tMin).toFixed(0), x, yTop + ph + 20);
+    }
+    ctx.textAlign = 'right'; ctx.fillStyle = yCol;
+    for (const yv of yTicks) {
+      const yy = yTop + ph - ((yv - yMin) / (yMax - yMin)) * ph;
+      if (yy < yTop - 2 || yy > yTop + ph + 2) continue;
+      ctx.beginPath(); ctx.moveTo(pxL, yy); ctx.lineTo(pxR, yy); ctx.stroke();
+      ctx.fillText(fmtY(yv), pxL - 10, yy + 5);
+    }
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.3; ctx.strokeRect(pxL, yTop, pw, ph);
+    // Etiqueta eje X
+    ctx.fillStyle = '#1e293b'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Tiempo (segundos)', (pxL + pxR) / 2, yTop + ph + 44);
+    // Etiqueta eje Y rotada
+    ctx.save(); ctx.translate(40, yTop + ph / 2); ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = yCol; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(yLbl, 0, 0); ctx.restore();
+  }
+
+  const mapX = t => pxL + ((t - slice.tMin) / (slice.tMax - slice.tMin)) * pw;
+
+  // ==================== SUBPLOT 1: PRESIÓN ====================
+  const y1 = 90, h1 = 275;
+  const pMin = -1.0, pMax = 2.2;
+  drawAxesBox(y1, h1, pMin, pMax, [-1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0], 'Presi\u00F3n (hPa)', '#1e293b', v => v.toFixed(1));
+  const mapY1 = v => y1 + h1 - ((Math.max(pMin, Math.min(pMax, v)) - pMin) / (pMax - pMin)) * h1;
+  ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pxL, mapY1(0)); ctx.lineTo(pxR, mapY1(0)); ctx.stroke();
+  if (slice.pts.length > 1) {
+    ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2.6; ctx.setLineDash([9, 5]); ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY1(p.r); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.4; ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY1(p.y); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+  // Cartel celeste abajo-izquierda + Leyenda abajo-derecha (Foto 3)
+  rRect(ctx, pxL, y1 + h1 + 56, 250, 52, 8, '#e0f2fe', '#38bdf8');
+  ctx.fillStyle = '#0f172a'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('R\u00E9gimen Permanente BiPAP', pxL + 14, y1 + h1 + 78);
+  ctx.fillText('Seguimiento en Ciclo Cerrado', pxL + 14, y1 + h1 + 98);
+  rRect(ctx, pxR - 590, y1 + h1 + 56, 590, 52, 6, '#ffffff', '#cbd5e1');
+  drawLegLine(ctx, pxR - 575, y1 + h1 + 74, '#dc2626', [8, 4], 2.6);
+  ctx.fillStyle = '#0f172a'; ctx.fillText('Consigna r[k] (Normal: IPAP=1.0/EPAP=0.45 | Alerta: IPAP=1.3/EPAP=0.6 hPa)', pxR - 540, y1 + h1 + 79);
+  drawLegLine(ctx, pxR - 575, y1 + h1 + 96, '#0284c7', [], 2.6);
+  ctx.fillText('Presi\u00F3n Real y[k] (MPX5010DP + LM358 Av=9.2)', pxR - 540, y1 + h1 + 101);
+
+  // ==================== SUBPLOT 2: PWM ====================
+  const y2 = 495, h2 = 220;
+  drawAxesBox(y2, h2, 20, 105, [20, 40, 60, 80, 100], 'Ciclo de Trabajo PWM (%)', '#1e293b', v => v);
+  const mapY2 = v => y2 + h2 - ((Math.max(20, Math.min(105, v)) - 20) / 85) * h2;
+  if (slice.pts.length > 1) {
+    ctx.strokeStyle = '#4338ca'; ctx.lineWidth = 2.4; ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY2(p.u); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+  // Leyenda PWM abajo-derecha (Foto 4)
+  rRect(ctx, pxR - 415, y2 + h2 + 54, 415, 34, 6, '#ffffff', '#cbd5e1');
+  drawLegLine(ctx, pxR - 400, y2 + h2 + 71, '#4338ca', [], 2.6);
+  ctx.fillStyle = '#0f172a'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('Esfuerzo de Control u[k] hacia MOSFET IRLB8721', pxR - 365, y2 + h2 + 76);
+
+  // ==================== SUBPLOT 3: SUPERVISOR AMBIENTAL ====================
+  const y3 = 825, h3 = 260;
+  let maxEnv = 1100;
+  for (const p of slice.pts) { const mx = Math.max(p.c, p.v); if (mx + 150 > maxEnv) maxEnv = Math.ceil((mx + 150) / 200) * 200; }
+  const st = maxEnv > 1600 ? 400 : 200;
+  const eTicks = []; for (let v = 0; v <= maxEnv; v += st) eTicks.push(v);
+  drawAxesBox(y3, h3, 0, maxEnv, eTicks, 'Concentraci\u00F3n (ppm / ppb)', '#15803d', v => v);
+  const mapY3 = v => y3 + h3 - (Math.max(0, Math.min(maxEnv, v)) / maxEnv) * h3;
+  const mapYAqi = a => y3 + h3 - ((a - 0.5) / 5.0) * h3;
+
+  // Eje Y derecho AQI (1 a 5)
+  ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#ea580c'; ctx.textAlign = 'left';
+  for (let a = 1; a <= 5; a++) ctx.fillText(a + ' (' + AQI_LBL[a] + ')', pxR + 10, mapYAqi(a) + 5);
+  ctx.save(); ctx.translate(W - 35, y3 + h3 / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#ea580c'; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('\u00CDndice Calidad del Aire (AQI)', 0, 0); ctx.restore();
+
+  // Umbrales 600 ppm y AQI 3
+  ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 2.2; ctx.setLineDash([4, 5]);
+  ctx.beginPath(); ctx.moveTo(pxL, mapY3(600)); ctx.lineTo(pxR, mapY3(600)); ctx.stroke();
+  ctx.strokeStyle = 'rgba(234,88,12,0.8)'; ctx.lineWidth = 2.0; ctx.setLineDash([4, 5]);
+  ctx.beginPath(); ctx.moveTo(pxL, mapYAqi(3)); ctx.lineTo(pxR, mapYAqi(3)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (slice.pts.length > 1) {
+    ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.0; ctx.setLineDash([8, 4, 2, 4]); ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY3(p.v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+    ctx.strokeStyle = '#15803d'; ctx.lineWidth = 2.6; ctx.setLineDash([]); ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapY3(p.c); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+    ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 2.4; ctx.setLineDash([8, 5]); ctx.beginPath();
+    slice.pts.forEach((p, i) => { const x = mapX(p.t), y = mapYAqi(p.a); if (i === 0) ctx.moveTo(x, y); else { ctx.lineTo(x, mapYAqi(slice.pts[i - 1].a)); ctx.lineTo(x, y); } });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  // Cartel verde abajo-izquierda + Cuadro AHT20 (Temperatura y Humedad) + Leyenda 2 columnas abajo-derecha
+  rRect(ctx, pxL, y3 + h3 + 56, 470, 56, 8, '#dcfce7', '#4ade80');
+  ctx.fillStyle = '#0f172a'; ctx.font = '13.5px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('Supervisor Multigas (Cascada): eCO2 > 600 ppm \u00F3 AQI >= 3', pxL + 14, y3 + h3 + 79);
+  ctx.fillText('=> Conmuta a modo alerta (IPAP 1.3 / EPAP 0.6 hPa)', pxL + 14, y3 + h3 + 100);
+
+  const ultPt = slice.pts.length ? slice.pts[slice.pts.length - 1] : null;
+  const tMostrar = (ultPt && ultPt.temp != null) ? ultPt.temp.toFixed(1) : (lastTemp != null ? lastTemp.toFixed(1) : '--');
+  const hMostrar = (ultPt && ultPt.hum != null) ? Math.round(ultPt.hum) : (lastHum != null ? Math.round(lastHum) : '--');
+  rRect(ctx, pxL, y3 + h3 + 120, 470, 48, 8, '#f0fdfa', '#14b8a6');
+  ctx.fillStyle = '#0f172a'; ctx.font = 'bold 13.5px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('Sensor Ambiental AHT20:  Temp: ' + tMostrar + ' \u00B0C  |  Humedad Relativa: ' + hMostrar + '% HR', pxL + 14, y3 + h3 + 141);
+  ctx.font = '12.5px sans-serif'; ctx.fillStyle = '#334155';
+  ctx.fillText('Compensaci\u00F3n t\u00E9rmica y de humedad activa hacia ENS160 (I2C)', pxL + 14, y3 + h3 + 159);
+
+  rRect(ctx, pxR - 490, y3 + h3 + 54, 490, 74, 6, '#ffffff', '#cbd5e1');
+  ctx.font = '13px sans-serif'; ctx.fillStyle = '#0f172a';
+  drawLegLine(ctx, pxR - 476, y3 + h3 + 72, '#15803d', [], 2.6); ctx.fillText('eCO2 (ppm) [ENS160]', pxR - 442, y3 + h3 + 76);
+  drawLegLine(ctx, pxR - 476, y3 + h3 + 93, '#0284c7', [6,3,2,3], 2.0); ctx.fillText('TVOC (ppb)', pxR - 442, y3 + h3 + 97);
+  drawLegLine(ctx, pxR - 476, y3 + h3 + 114, '#b91c1c', [3,4], 2.2); ctx.fillText('Umbral Alerta eCO2 (600 ppm)', pxR - 442, y3 + h3 + 118);
+  drawLegLine(ctx, pxR - 220, y3 + h3 + 72, '#ea580c', [7,4], 2.4); ctx.fillText('\u00CDndice AQI (1 a 5)', pxR - 186, y3 + h3 + 76);
+  drawLegLine(ctx, pxR - 220, y3 + h3 + 93, '#ea580c', [3,4], 2.0); ctx.fillText('Umbral Alerta AQI (3)', pxR - 186, y3 + h3 + 97);
+
+  const a = document.createElement('a');
+  a.download = 'grafica_bipap_scada_HD.png';
+  a.href = out.toDataURL('image/png');
+  a.click();
+}
+
+// Conexion MQTT WebSocket en vivo a HiveMQ
+const BROKER_WS = "wss://broker.hivemq.com:8884/mqtt";
+const TOPIC = "upn/respirador/carlosfz33/datos";
+const TOPIC_CMD = "upn/respirador/carlosfz33/cmd";
+let lastTemp = null;
+let lastHum = null;
+let alertaTimer = null;
+
+function activarAlertaManual() {
+  if (!client || !client.connected) {
+    alert("Esperando conexi\u00F3n MQTT con el broker...");
+    return;
+  }
+  client.publish(TOPIC_CMD, "ALERTA_30S");
+  const btn = document.getElementById("btnAlerta");
+  let restantes = 30;
+  btn.disabled = true;
+  btn.innerHTML = "&#128680; Alerta Activa (" + restantes + "s)";
+  if (alertaTimer) clearInterval(alertaTimer);
+  alertaTimer = setInterval(() => {
+    restantes--;
+    if (restantes > 0) {
+      btn.innerHTML = "&#128680; Alerta Activa (" + restantes + "s)";
+    } else {
+      clearInterval(alertaTimer);
+      alertaTimer = null;
+      btn.disabled = false;
+      btn.innerHTML = "&#128680; Alerta Manual (30s)";
+    }
+  }, 1000);
+}
+
+const client = mqtt.connect(BROKER_WS);
+
+client.on("connect", () => {
+  const bConn = document.getElementById("bConn");
+  bConn.className = "badge b-live";
+  bConn.innerHTML = '<span class="dot"></span>EN VIVO &bull; MQTT';
+  client.subscribe(TOPIC);
+});
+
+client.on("offline", () => {
+  const bConn = document.getElementById("bConn");
+  bConn.className = "badge b-off";
+  bConn.innerHTML = '<span class="dot"></span>DESCONECTADO';
+});
+
+client.on("message", (topic, message) => {
+  try {
+    const j = JSON.parse(message.toString());
+
+    // Badges
+    const bFase = document.getElementById("bFase");
+    const esIpap = j.r >= 0.8;
+    bFase.className = "badge " + (esIpap ? "b-ipap" : "b-epap");
+    bFase.textContent = "FASE: " + (esIpap ? "IPAP" : "EPAP");
+
+    const alerta = (j.alerta === 1) || (j.co2 > 600) || (j.aqi >= 3);
+    const bEnv = document.getElementById("bEnv");
+    bEnv.className = "badge " + (alerta ? "b-aler" : "b-norm");
+    bEnv.textContent = alerta ? "ALERTA AMBIENTAL" : "MODO NORMAL";
+
+    // Temperatura y Humedad reales del AHT20
+    if (typeof j.temp === "number") lastTemp = j.temp;
+    if (typeof j.hum === "number") lastHum = j.hum;
+
+    // KPIs
+    document.getElementById("vY").innerHTML = j.y.toFixed(2) + ' <span style="font-size:0.85rem">hPa</span>';
+    document.getElementById("vR").innerHTML = j.r.toFixed(2) + ' <span style="font-size:0.85rem">hPa</span>';
+    document.getElementById("vRsub").textContent = 'Modo S/T \u2022 ' + (alerta ? 'Alerta (1.3/0.6)' : 'Normal (1.0/0.45)');
+    document.getElementById("vU").textContent = j.u.toFixed(1) + '%';
+    document.getElementById("pwmBar").style.width = Math.min(100, Math.max(0, j.u)) + '%';
+    document.getElementById("vCO2").innerHTML = Math.round(j.co2) + ' <span style="font-size:0.85rem">ppm</span>';
+    document.getElementById("vTVOC").innerHTML = Math.round(j.voc) + ' <span style="font-size:0.85rem">ppb</span>';
+    document.getElementById("vAQI").textContent = j.aqi;
+    document.getElementById("vAQITxt").textContent = (AQI_LBL[j.aqi] || '--') + ' (Alerta \u2265 3)';
+    document.getElementById("vTempCard").innerHTML = (lastTemp != null ? lastTemp.toFixed(1) : '--') + ' <span style="font-size:0.85rem">&deg;C</span>';
+    document.getElementById("vHumCard").innerHTML = (lastHum != null ? Math.round(lastHum) : '--') + ' <span style="font-size:0.85rem">% HR</span>';
+
+    if (!paused) {
+      data.push({ t: j.t, r: j.r, y: j.y, u: j.u, c: j.co2, v: j.voc, a: j.aqi, temp: lastTemp, hum: lastHum });
+      if (data.length > MAX_PTS) {
+        data = data.slice(data.length - MAX_PTS);
       }
-    });
-
-    function enviarUmbral() {
-      const val = document.getElementById("input-umbral").value;
-      if (client.connected) client.publish(TOPIC_CMD, val.toString());
+      drawAll();
     }
+    document.getElementById("ramStat").textContent =
+      'Muestras en pantalla: ' + data.length + ' • Telemetria IoT Activa (Ts = 50 ms)';
+  } catch(e) {
+    console.error("Error parseando MQTT:", e);
+  }
+});
 
-    function enviarComando(cmd) {
-      if (cmd === "reset_conteo") {
-        demoCount = 0;
-        while (crushedCansGroup.children.length > 0) {
-          crushedCansGroup.remove(crushedCansGroup.children[0]);
-        }
-        if (!esp32Online) document.getElementById("val-conteo").textContent = "0";
-      }
-      if (client.connected) client.publish(TOPIC_CMD, cmd);
-    }
-
-    // ============================================================
-    // 2. ESCENA 3D CON THREE.JS (RAMPA RANURADA + FESTO + VALVULA 5/2 + COMPRESORA + VL53L0X)
-    // ============================================================
-    const container = document.getElementById("canvas-container");
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
-    camera.position.set(7.5, 6.2, 8.8);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.shadowMap.enabled = true;
-    container.appendChild(renderer.domElement);
-
-    const controls = new THREE.OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.target.set(0, 1.0, 0);
-
-    // Luces
-    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
-    dirLight.position.set(7, 12, 6);
-    dirLight.castShadow = true;
-    scene.add(dirLight);
-
-    // Materiales
-    const whiteMetal = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.25, roughness: 0.4 });
-    const aluMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 });
-    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 });
-    const bluePneumatic = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.7, roughness: 0.3 });
-
-    // Mesa de trabajo de vidrio transparente con abertura real alrededor del hueco de caída
-    const tableMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.25, roughness: 0.15, metalness: 0.1 });
-    const tableParts = [
-      // Izquierda del hueco
-      { w: 6.35, d: 7.5, x: -2.575, z: 0 },
-      // Derecha del hueco
-      { w: 4.05, d: 7.5, x: 3.725, z: 0 },
-      // Atrás del hueco
-      { w: 1.1, d: 3.25, x: 1.15, z: -2.125 },
-      // Adelante del hueco
-      { w: 1.1, d: 3.05, x: 1.15, z: 2.225 }
-    ];
-    tableParts.forEach(p => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(p.w, 0.3, p.d), tableMat);
-      m.position.set(p.x, -0.15, p.z);
-      m.receiveShadow = true;
-      scene.add(m);
-    });
-
-    // Cámara cilíndrica inferior ABIERTA por arriba y con HUECO de salida a la derecha
-    const chamberMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, side: THREE.DoubleSide, metalness: 0.25, roughness: 0.4 });
-    const chamber = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 0.95, 1.6, 32, 1, true, Math.PI * 0.65, Math.PI * 1.15),
-      chamberMat
-    );
-    chamber.rotation.z = Math.PI / 2;
-    chamber.position.set(0.05, 0.95, 0);
-    scene.add(chamber);
-
-    // Aro derecho de la cámara (dejando el hueco abierto entre x=0.85 y x=1.55)
-    const chamberRing = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 0.95, 0.2, 32, 1, true, Math.PI * 0.65, Math.PI * 1.15),
-      chamberMat
-    );
-    chamberRing.rotation.z = Math.PI / 2;
-    chamberRing.position.set(1.65, 0.95, 0);
-    scene.add(chamberRing);
-
-    // Puente superior/trasero para que sea una sola pieza continua con el hueco abajo
-    const chamberBridge = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 0.95, 0.7, 32, 1, true, Math.PI * 0.65, Math.PI * 0.55),
-      chamberMat
-    );
-    chamberBridge.rotation.z = Math.PI / 2;
-    chamberBridge.position.set(1.2, 0.95, 0);
-    scene.add(chamberBridge);
-
-    // Tapa derecha de la cámara
-    const endCap = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.08, 32), whiteMetal);
-    endCap.rotation.z = Math.PI / 2;
-    endCap.position.set(1.75, 0.95, 0);
-    scene.add(endCap);
-
-    // Rampa inclinada CON 6 RANURAS (como en las fotos reales)
-    const rampGroup = new THREE.Group();
-    const numSlats = 7;
-    for (let i = 0; i < numSlats; i++) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.07, 0.32), whiteMetal);
-      slat.position.set(0, 0, -1.9 + i * 0.63);
-      rampGroup.add(slat);
-    }
-    const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.65, 4.3), whiteMetal);
-    wallLeft.position.set(-1.06, 0.3, 0);
-    rampGroup.add(wallLeft);
-    const wallRight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.65, 4.3), whiteMetal);
-    wallRight.position.set(1.06, 0.3, 0);
-    rampGroup.add(wallRight);
-
-    rampGroup.rotation.x = 0.42;
-    rampGroup.position.set(0.5, 2.25, -2.2);
-    scene.add(rampGroup);
-
-    // ============================================================
-    // CILINDRO NEUMATICO FESTO (Foto 6) - 1 unidad mas a la izquierda
-    // ============================================================
-    const festoGroup = new THREE.Group();
-    const festoBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 1.0), aluMat);
-    festoGroup.add(festoBody);
-
-    // Etiqueta azul FESTO
-    const festoLabel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.6, 0.25, 0.02),
-      new THREE.MeshStandardMaterial({ color: 0x0ea5e9 })
-    );
-    festoLabel.position.set(0.6, -0.1, 0.51);
-    festoGroup.add(festoLabel);
-
-    // 2 Racores / Estranguladores arriba con anillo azul
-    [-0.9, 0.9].forEach(px => {
-      const fitting = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.35, 12), brassMat);
-      fitting.position.set(px, 0.65, 0);
-      festoGroup.add(fitting);
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 12), bluePneumatic);
-      collar.position.set(px, 0.82, 0);
-      festoGroup.add(collar);
-    });
-
-    festoGroup.position.set(-3.3, 0.95, 0);
-    scene.add(festoGroup);
-
-    // Vástago / Pistón móvil del FESTO
-    const pistonGroup = new THREE.Group();
-    const pistonRod = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.16, 2.8, 16),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.15 })
-    );
-    pistonRod.rotation.z = Math.PI / 2;
-    pistonRod.position.x = 1.2;
-    pistonGroup.add(pistonRod);
-
-    const pistonHead = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.16, 24), aluMat);
-    pistonHead.rotation.z = Math.PI / 2;
-    pistonHead.position.x = 2.6;
-    pistonGroup.add(pistonHead);
-
-    pistonGroup.position.set(-3.8, 0.95, 0);
-    scene.add(pistonGroup);
-
-    // ============================================================
-    // ELECTROVALVULA 5/2 BLANCA AST 4V210-08-NPT (Foto 7)
-    // ============================================================
-    const valveGroup = new THREE.Group();
-    const valveBody = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 0.45), whiteMetal);
-    valveGroup.add(valveBody);
-    const valveCoil = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.48), darkMetal);
-    valveCoil.position.set(0.8, 0.05, 0);
-    valveGroup.add(valveCoil);
-    const valveLabel = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.02), bluePneumatic);
-    valveLabel.position.set(0, 0.05, 0.23);
-    valveGroup.add(valveLabel);
-    valveGroup.position.set(-2.3, 0.3, 2.2);
-    scene.add(valveGroup);
-
-    // ============================================================
-    // COMPRESORA DE AIRE CAMPBELL HAUSFELD (Foto 8)
-    // ============================================================
-    const compGroup = new THREE.Group();
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 2.0, 24), darkMetal);
-    tank.rotation.z = Math.PI / 2;
-    tank.position.y = 0.65;
-    compGroup.add(tank);
-    const motor = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.7), darkMetal);
-    motor.position.set(0.2, 1.35, 0);
-    compGroup.add(motor);
-    // Ruedas
-    [-0.45, 0.45].forEach(wz => {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 16), darkMetal);
-      wheel.rotation.x = Math.PI / 2;
-      wheel.position.set(0.6, 0.22, wz);
-      compGroup.add(wheel);
-    });
-    compGroup.position.set(-4.3, 0, 2.2);
-    scene.add(compGroup);
-
-    // Mangueras azules neumáticas (Compresora -> Válvula -> FESTO)
-    const hose1 = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 8), bluePneumatic);
-    hose1.rotation.z = Math.PI / 2;
-    hose1.position.set(-3.2, 0.35, 2.2);
-    scene.add(hose1);
-
-    const hose2Curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-2.6, 0.58, 2.2),
-      new THREE.Vector3(-3.4, 1.9, 1.4),
-      new THREE.Vector3(-4.2, 2.2, 0.4),
-      new THREE.Vector3(-4.2, 1.82, 0)
-    ]);
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(hose2Curve, 20, 0.04, 8, false), bluePneumatic));
-
-    const hose3Curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-2.0, 0.58, 2.2),
-      new THREE.Vector3(-2.2, 1.9, 1.4),
-      new THREE.Vector3(-2.4, 2.2, 0.4),
-      new THREE.Vector3(-2.4, 1.82, 0)
-    ]);
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(hose3Curve, 20, 0.04, 8, false), bluePneumatic));
-
-    // ============================================================
-    // SENSOR LASER VL53L0X EN CAJITA VERTICAL MAS ALTA (Fotos 9, 10, 11)
-    // ============================================================
-    const standBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 2.35, 0.45),
-      new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.8 })
-    );
-    standBox.position.set(0.5, 1.175, 2.2);
-    scene.add(standBox);
-
-    // Modelo detallado GY-VL53L0XV2 (PCB negro + orejas doradas + lente óptico)
-    const vl53Group = new THREE.Group();
-    const pcbMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5 });
-    const vl53Pcb = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, 0.04), pcbMat);
-    vl53Group.add(vl53Pcb);
-    [-0.28, 0.28].forEach(ex => {
-      const ear = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.02, 8, 16), brassMat);
-      ear.position.set(ex, 0, 0);
-      vl53Group.add(ear);
-    });
-    const lens = new THREE.Mesh(
-      new THREE.BoxGeometry(0.16, 0.09, 0.03),
-      new THREE.MeshStandardMaterial({ color: 0x92400e, metalness: 0.8, roughness: 0.2 })
-    );
-    lens.position.set(0, 0.02, -0.025);
-    vl53Group.add(lens);
-    vl53Group.position.set(0.5, 2.35, 1.95);
-    scene.add(vl53Group);
-
-    const laserMat = new THREE.MeshBasicMaterial({ color: 0xff1744, transparent: true, opacity: 0.7 });
-    const laserStart = new THREE.Vector3(0.5, 2.35, 1.92);
-    const laserEnd = new THREE.Vector3(0.5, 1.85, -1.2);
-    const laserDir = new THREE.Vector3().subVectors(laserEnd, laserStart);
-    const laserBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, laserDir.length(), 8),
-      laserMat
-    );
-    laserBeam.position.copy(laserStart).addScaledVector(laserDir, 0.5);
-    laserBeam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), laserDir.clone().normalize());
-    scene.add(laserBeam);
-
-    // ============================================================
-    // RAMPITA INFERIOR Y RECIPIENTE ACUMULADOR GRANDE (como en tu dibujo)
-    // ============================================================
-    const chute = new THREE.Mesh(
-      new THREE.BoxGeometry(3.8, 0.08, 1.2),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
-    );
-    chute.rotation.z = -0.62;
-    chute.position.set(2.55, -1.65, 0.1);
-    scene.add(chute);
-
-    const binGroup = new THREE.Group();
-    const binMat = new THREE.MeshStandardMaterial({ color: 0xc084fc, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
-    const binBottom = new THREE.Mesh(new THREE.BoxGeometry(14.0, 0.08, 2.4), binMat);
-    binBottom.position.y = -3.4;
-    binGroup.add(binBottom);
-    const binFront = new THREE.Mesh(new THREE.BoxGeometry(14.0, 1.4, 0.06), binMat);
-    binFront.position.set(0, -2.7, 1.2);
-    binGroup.add(binFront);
-    const binBack = new THREE.Mesh(new THREE.BoxGeometry(14.0, 1.4, 0.06), binMat);
-    binBack.position.set(0, -2.7, -1.2);
-    binGroup.add(binBack);
-    const binLeft = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.4, 2.4), binMat);
-    binLeft.position.set(-7.0, -2.7, 0);
-    binGroup.add(binLeft);
-    binGroup.position.set(10.9, 0, 0.1);
-    scene.add(binGroup);
-
-    const crushedCansGroup = new THREE.Group();
-    scene.add(crushedCansGroup);
-    let demoCount = 0;
-
-    function addCrushedCanToBin() {
-      // Empujar todas las latas anteriores hacia la derecha (tipo faja transportadora)
-      crushedCansGroup.children.forEach(existing => {
-        existing.position.x += 0.9;
-      });
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.25, 20), canMat);
-      c.rotation.z = Math.PI / 2;
-      c.scale.set(1, 0.28, 1);
-      c.position.set(4.65, -3.22, 0.1);
-      crushedCansGroup.add(c);
-    }
-
-    // Lata de aluminio (verde Pilsen)
-    const canMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, metalness: 0.6, roughness: 0.25 });
-    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.25, 24), canMat);
-    can.rotation.z = Math.PI / 2;
-    can.visible = false;
-    scene.add(can);
-
-    // ============================================================
-    // 3. LOGICA DE ANIMACION DEL CICLO DE APLASTADO
-    // ============================================================
-    let animPhase = "IDLE";
-    let animT = 0;
-
-    function triggerCanAnimation() {
-      if (animPhase !== "IDLE") return;
-      animPhase = "ROLLING";
-      animT = 0;
-      can.visible = true;
-      can.scale.set(1, 1, 1);
-      can.position.set(0.5, 3.3, -4.0);
-    }
-
-    function animate() {
-      requestAnimationFrame(animate);
-      controls.update();
-
-      if (animPhase === "ROLLING") {
-        animT += 0.025;
-        can.position.y = 3.3 - animT * 2.35;
-        can.position.z = -4.0 + animT * 4.0;
-        can.rotation.x += 0.12;
-        if (animT >= 1) {
-          animPhase = "DETECTED";
-          animT = 0;
-          laserMat.color.setHex(0x00e676);
-          laserMat.opacity = 0.95;
-        }
-      } else if (animPhase === "DETECTED") {
-        animT += 0.05;
-        if (animT >= 1) {
-          animPhase = "CRUSHING";
-          animT = 0;
-        }
-      } else if (animPhase === "CRUSHING") {
-        animT += 0.06;
-        pistonGroup.position.x = -3.8 + animT * 2.3;
-        if (animT > 0.45) {
-          const factor = Math.max(0.28, 1 - (animT - 0.45) * 1.3);
-          can.scale.set(1, factor, 1);
-          can.position.x = 0.5 + (1 - factor) * 0.65;
-        }
-        if (animT >= 1) {
-          animPhase = "DROPPING";
-          animT = 0;
-        }
-      } else if (animPhase === "DROPPING") {
-        animT += 0.05;
-        can.position.y = 0.95 - animT * 4.1;
-        can.position.x = 1.15 + animT * 3.8;
-        if (animT >= 1) {
-          can.visible = false;
-          addCrushedCanToBin();
-          demoCount++;
-          if (!esp32Online) {
-            document.getElementById("val-conteo").textContent = demoCount;
-          }
-          animPhase = "RETRACTING";
-          animT = 0;
-        }
-      } else if (animPhase === "RETRACTING") {
-        animT += 0.04;
-        pistonGroup.position.x = -1.5 - animT * 2.3;
-        if (animT >= 1) {
-          animPhase = "IDLE";
-          laserMat.color.setHex(0xff1744);
-          laserMat.opacity = 0.65;
-        }
-      }
-
-      renderer.render(scene, camera);
-    }
-    animate();
-
-    window.addEventListener("resize", () => {
-      camera.aspect = container.clientWidth / container.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
-    });
-  </script>
+window.addEventListener("resize", drawAll);
+drawAll();
+</script>
 </body>
 </html>
